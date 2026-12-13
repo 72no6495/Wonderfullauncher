@@ -1,25 +1,63 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!-- アイコンの前景：ネオンの球体・斜めの軌道・真ん中の W（案「球体の中の W」） -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="108dp"
     android:height="108dp"
     android:viewportWidth="108"
     android:viewportHeight="108">
-    <!-- レトロな太陽 -->
-    <path
-        android:fillColor="#FFF000"
-        android:pathData="M54,30a20,20 0,1 1,0 40a20,20 0,1 1,0 -40z" />
-    <path android:fillColor="#4B0A6B" android:pathData="M30,52h48v2.5h-48z" />
-    <path android:fillColor="#4B0A6B" android:pathData="M30,58h48v3.5h-48z" />
-    <path android:fillColor="#4B0A6B" android:pathData="M30,65h48v4.5h-48z" />
-    <!-- 球体の軌道リング -->
-    <path
-        android:strokeColor="#01CDFE"
-        android:strokeWidth="2.5"
-        android:fillColor="#00000000"
-        android:pathData="M24,54a30,11 0,1 0,60 0a30,11 0,1 0,-60 0z" />
-    <path
-        android:strokeColor="#FF71CE"
-        android:strokeWidth="2.5"
-        android:fillColor="#00000000"
-        android:pathData="M54,24a11,30 0,1 0,0 60a11,30 0,1 0,0 -60z" />
+    <!-- アイコンの形で切り抜かれても欠けないよう、全体を少し縮める -->
+    <group
+        android:pivotX="54"
+        android:pivotY="54"
+        android:scaleX="0.74"
+        android:scaleY="0.74">
+        <!-- 球体のワイヤーフレーム -->
+        <path
+            android:pathData="M24,54a30,30 0,1 0,60 0a30,30 0,1 0,-60 0"
+            android:strokeWidth="1.4"
+            android:strokeColor="#BF4FF5FF" />
+        <path
+            android:pathData="M24,54a30,10 0,1 0,60 0a30,10 0,1 0,-60 0"
+            android:strokeWidth="1.4"
+            android:strokeColor="#BF4FF5FF" />
+        <path
+            android:pathData="M24,54a30,20 0,1 0,60 0a30,20 0,1 0,-60 0"
+            android:strokeWidth="1.4"
+            android:strokeColor="#604FF5FF" />
+        <path
+            android:pathData="M43,54a11,30 0,1 0,22 0a11,30 0,1 0,-22 0"
+            android:strokeWidth="1.4"
+            android:strokeColor="#BF4FF5FF" />
+        <path
+            android:pathData="M32,54a22,30 0,1 0,44 0a22,30 0,1 0,-44 0"
+            android:strokeWidth="1.4"
+            android:strokeColor="#604FF5FF" />
+        <!-- 斜めに回る軌道 -->
+        <group
+            android:pivotX="54"
+            android:pivotY="54"
+            android:rotation="-20">
+            <path
+                android:pathData="M8,54a46,12 0,1 0,92 0a46,12 0,1 0,-92 0"
+                android:strokeWidth="2"
+                android:strokeColor="#FFFF4FA3" />
+        </group>
+        <!-- W（ピンクの影＋白） -->
+        <path
+            android:pathData="M36.6,42.6L44.6,68.6L55.6,51.6L66.6,68.6L74.6,42.6"
+            android:strokeWidth="7"
+            android:strokeColor="#FFFF4FA3"
+            android:strokeLineCap="round"
+            android:strokeLineJoin="round" />
+        <path
+            android:pathData="M35,41L43,67L54,50L65,67L73,41"
+            android:strokeWidth="7"
+            android:strokeColor="#FFFFFFFF"
+            android:strokeLineCap="round"
+            android:strokeLineJoin="round" />
+        <!-- アプリを表す光の点 -->
+        <path
+            android:fillColor="#FFFFE45C"
+            android:pathData="M51,24a3,3 0,1 0,6 0a3,3 0,1 0,-6 0" />
+    </group>
 </vector>

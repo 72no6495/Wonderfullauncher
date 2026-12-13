@@ -1,5 +1,7 @@
 <div align="center">
 
+<img src="docs/icon.svg" width="144" alt="wonderful launcher のアイコン">
+
 # ✦ wonderful launcher ✦
 
 **ｖａｐｏｒｗａｖｅ ホームアプリ for Android**

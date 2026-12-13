@@ -130,7 +130,7 @@ class CylinderService : Service() {
                 )
             }
             val n: Notification = NotificationCompat.Builder(this, CHANNEL)
-                .setSmallIcon(R.drawable.ic_launcher_foreground)
+                .setSmallIcon(R.drawable.ic_launcher_monochrome)
                 .setContentTitle("シリンダーメニュー待機中")
                 .setContentText("右上の端を下にスワイプで表示")
                 .setPriority(NotificationCompat.PRIORITY_MIN)
