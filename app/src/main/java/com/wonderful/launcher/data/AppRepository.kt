@@ -45,11 +45,27 @@ data class AppInfo(
     val user: UserHandle,
     val installTime: Long,
     val isWorkProfile: Boolean,
+    /** ブラウザの「ホーム画面に追加」などのショートカットなら、その ID */
+    val shortcutId: String? = null,
+    /** 名前を変える前の元の名前 */
+    val originalLabel: String = label,
+)
+
+/** アイコンの見た目の設定（変わったら全部描き直す） */
+data class IconSettings(
+    val shape: IconShape = IconShape.CIRCLE,
+    val pack: String = "",
+    val packFallback: Boolean = true,
+    val style: IconStyle = IconStyle.NORMAL,
+    /** テーマ色（style が THEME の時の色） */
+    val tint: Int = 0xFF4FF5FF.toInt(),
+    val overrides: Map<String, IconOverride> = emptyMap(),
 )
 
 /**
  * LauncherApps を使ってアプリ一覧とアイコンを管理する。
  * インストール/アンインストールは自動で検知して一覧を更新する。
+ * ピン留めされたショートカット（Web サイトなど）も、アプリと同じように一覧に入れる。
  */
 class AppRepository(private val context: Context, private val scope: CoroutineScope) {
 
@@ -64,9 +80,13 @@ class AppRepository(private val context: Context, private val scope: CoroutineSc
 
     private val activityInfos = ConcurrentHashMap<String, LauncherActivityInfo>()
     private val rawIcons = ConcurrentHashMap<String, Drawable>()
-    private var currentShape: IconShape = IconShape.CIRCLE
-    /** 今 _icons に入っているアイコンの形状 */
-    @Volatile private var renderedShape: IconShape? = null
+    @Volatile private var iconSettings = IconSettings()
+    /** 設定を受け取るまではアイコンを描かない（起動時に 2 回描かないように） */
+    @Volatile private var configured = false
+    /** 今 _icons に入っているアイコンの設定 */
+    @Volatile private var renderedWith: IconSettings? = null
+    @Volatile private var shortcuts: List<PinnedShortcut> = emptyList()
+    @Volatile private var pack: IconPack? = null
     private var iconJob: Job? = null
 
     private val iconPx = (context.resources.displayMetrics.density * 72).toInt().coerceIn(96, 192)
@@ -92,13 +112,37 @@ class AppRepository(private val context: Context, private val scope: CoroutineSc
     private fun invalidate(pkg: String) {
         rawIcons.keys.removeAll { it.startsWith("$pkg/") }
         _icons.value = _icons.value.filterKeys { !it.startsWith("$pkg/") }
+        // アイコンパック自体が更新されたら読み直す
+        if (pkg == iconSettings.pack) pack = null
         refresh()
+    }
+
+    /** ピン留めされたショートカットを一覧に入れる */
+    fun setShortcuts(list: List<PinnedShortcut>) {
+        if (list == shortcuts) return
+        shortcuts = list
+        rawIcons.keys.removeAll { it.startsWith(SHORTCUT_PREFIX) }
+        refresh()
+    }
+
+    /** アイコンの形・パック・色・アプリごとの変更 */
+    fun configure(settings: IconSettings) {
+        val old = iconSettings
+        if (settings == old && configured) return
+        iconSettings = settings
+        configured = true
+        if (settings.pack != old.pack) pack = null
+        // 名前の変更は一覧を作り直す。アイコンだけなら描き直すだけ
+        val labelsChanged = old.overrides.mapValues { it.value.label } != settings.overrides.mapValues { it.value.label }
+        if (labelsChanged) refresh() else renderIcons(onlyMissing = false)
     }
 
     fun refresh() {
         scope.launch(Dispatchers.IO) {
             val myUser = Process.myUserHandle()
             val collator = Collator.getInstance(Locale.getDefault())
+            val overrides = iconSettings.overrides
+            fun named(key: String, label: String) = overrides[key]?.label?.takeIf { it.isNotBlank() } ?: label
             val list = mutableListOf<AppInfo>()
             val seen = HashSet<String>()
             for (user in userManager.userProfiles) {
@@ -111,60 +155,114 @@ class AppRepository(private val context: Context, private val scope: CoroutineSc
                         if (work) "@" + userManager.getSerialNumberForUser(user) else ""
                     if (!seen.add(key)) continue
                     activityInfos[key] = info
+                    val label = info.label?.toString()?.trim().orEmpty().ifEmpty { info.componentName.packageName }
                     list += AppInfo(
                         key = key,
-                        label = info.label?.toString()?.trim().orEmpty().ifEmpty { info.componentName.packageName },
+                        label = named(key, label),
                         packageName = info.componentName.packageName,
                         component = info.componentName,
                         user = user,
                         installTime = info.firstInstallTime,
                         isWorkProfile = work,
+                        originalLabel = label,
                     )
                 }
+            }
+            // Web サイトなどのショートカット
+            for (sc in shortcuts) {
+                if (!seen.add(sc.key)) continue
+                val user = if (sc.userSerial >= 0) userManager.getUserForSerialNumber(sc.userSerial) ?: continue else myUser
+                list += AppInfo(
+                    key = sc.key,
+                    label = named(sc.key, sc.label),
+                    packageName = sc.pkg,
+                    component = ComponentName(sc.pkg, sc.shortcutId),
+                    user = user,
+                    installTime = 0L,
+                    isWorkProfile = user != myUser,
+                    shortcutId = sc.shortcutId,
+                    originalLabel = sc.label,
+                )
             }
             list.sortWith { a, b -> collator.compare(a.label, b.label) }
             activityInfos.keys.retainAll(seen)
             rawIcons.keys.retainAll(seen)
             _apps.value = list
-            renderIcons(currentShape, onlyMissing = true)
+            renderIcons(onlyMissing = true)
         }
     }
 
-    /** アイコン形状を変える（全アイコンを描き直す） */
-    fun setShape(shape: IconShape) {
-        if (shape == currentShape && _icons.value.isNotEmpty()) return
-        currentShape = shape
-        renderIcons(shape, onlyMissing = false)
-    }
-
-    private fun renderIcons(shape: IconShape, onlyMissing: Boolean) {
+    private fun renderIcons(onlyMissing: Boolean) {
+        if (!configured) return
         iconJob?.cancel()
         iconJob = scope.launch(Dispatchers.Default) {
-            // 形状が変わった（または途中で中断された）なら全部描き直す
-            val full = !onlyMissing || renderedShape != shape
+            val settings = iconSettings
+            // 設定が変わった（または途中で中断された）なら全部描き直す
+            val full = !onlyMissing || renderedWith != settings
             val existing = _icons.value
             val targets = if (full) _apps.value else _apps.value.filter { it.key !in existing }
-            val density = context.resources.displayMetrics.densityDpi
+            if (settings.pack.isNotEmpty() && pack?.pkg != settings.pack) {
+                pack = runCatching { IconPack(context, settings.pack) }.getOrNull()
+            }
             // 古いアイコンを残したまま少しずつ差し替える（ちらつき防止）
             val alive = _apps.value.mapTo(HashSet()) { it.key }
             val result = HashMap(existing.filterKeys { it in alive })
             targets.chunked(16).forEach { chunk ->
                 val rendered = chunk.map { app ->
-                    async {
-                        val drawable = rawIcons.getOrPut(app.key) {
-                            val info = activityInfos[app.key] ?: return@async null
-                            runCatching { info.getBadgedIcon(density) }.getOrNull()
-                                ?: return@async null
-                        }
-                        app.key to renderShaped(drawable, shape, iconPx).asImageBitmap()
-                    }
+                    async { runCatching { app.key to render(app, settings).asImageBitmap() }.getOrNull() }
                 }.awaitAll().filterNotNull()
                 result.putAll(rendered)
                 _icons.value = HashMap(result)
             }
             _icons.value = result
-            renderedShape = shape
+            renderedWith = settings
         }
+    }
+
+    /** OS が持っている元のアイコン */
+    private fun rawIcon(app: AppInfo): Drawable? = rawIcons.getOrPut(app.key) {
+        if (app.shortcutId != null) {
+            val file = shortcuts.firstOrNull { it.key == app.key }?.icon?.takeIf { it.isNotEmpty() }
+                ?.let { java.io.File(shortcutIconDir(context), it) }
+            val bmp = file?.takeIf { it.exists() }?.let { android.graphics.BitmapFactory.decodeFile(it.absolutePath) }
+                ?: return null
+            android.graphics.drawable.BitmapDrawable(context.resources, bmp)
+        } else {
+            val info = activityInfos[app.key] ?: return null
+            runCatching { info.getBadgedIcon(context.resources.displayMetrics.densityDpi) }.getOrNull() ?: return null
+        }
+    }
+
+    /** 1 つのアイコンを、アプリごとの変更 → アイコンパック → 元のアイコン の順で決めて描く */
+    private fun render(app: AppInfo, s: IconSettings): Bitmap {
+        val ov = s.overrides[app.key]
+        val packNow = pack
+        val bmp: Bitmap = when {
+            ov?.image != null -> {
+                val f = java.io.File(customIconDir(context), ov.image)
+                val b = android.graphics.BitmapFactory.decodeFile(f.absolutePath)
+                if (b != null) renderShaped(android.graphics.drawable.BitmapDrawable(context.resources, b), s.shape, iconPx, photo = true)
+                else fallbackIcon(app, s, packNow)
+            }
+            ov?.text != null -> textIcon(ov.text, ov.textBg.toInt(), s.shape, iconPx)
+            ov?.packPkg != null && ov.drawable != null -> {
+                val d = (if (packNow?.pkg == ov.packPkg) packNow else runCatching { IconPack(context, ov.packPkg) }.getOrNull())
+                    ?.load(ov.drawable)
+                if (d != null) renderPlain(d, iconPx) else fallbackIcon(app, s, packNow)
+            }
+            else -> fallbackIcon(app, s, packNow)
+        }
+        return applyStyle(bmp, s.style, s.tint)
+    }
+
+    private fun fallbackIcon(app: AppInfo, s: IconSettings, packNow: IconPack?): Bitmap {
+        // アイコンパックに絵があればそれをそのまま（パックの絵は形を切り抜かない）
+        if (packNow != null && app.shortcutId == null) {
+            packNow.drawableFor(app.component)?.let { return renderPlain(it, iconPx) }
+        }
+        val raw = rawIcon(app) ?: return textIcon(app.label.take(1), 0xFF6A3FA0.toInt(), s.shape, iconPx)
+        if (packNow != null && s.packFallback && packNow.hasFallback) return packNow.decorate(raw, app.key, iconPx)
+        return renderShaped(raw, s.shape, iconPx)
     }
 
     fun iconFor(key: String): ImageBitmap? = _icons.value[key]
@@ -175,11 +273,76 @@ class AppRepository(private val context: Context, private val scope: CoroutineSc
 
     companion object {
 
-        /** アイコンを指定形状のビットマップにする */
-        fun renderShaped(d: Drawable, shape: IconShape, size: Int): Bitmap {
+        /** ショートカットのアイコン・自分で選んだ画像の保存場所 */
+        fun shortcutIconDir(context: Context) = java.io.File(context.filesDir, "shortcut_icons").apply { mkdirs() }
+        fun customIconDir(context: Context) = java.io.File(context.filesDir, "custom_icons").apply { mkdirs() }
+
+        /** 形を切り抜かずにそのまま描く（アイコンパックの絵） */
+        fun renderPlain(d: Drawable, size: Int): Bitmap {
+            val bmp = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
+            d.setBounds(0, 0, size, size)
+            d.draw(Canvas(bmp))
+            return bmp
+        }
+
+        /** 文字アイコン：形を色で塗って、真ん中に文字 */
+        fun textIcon(text: String, bg: Int, shape: IconShape, size: Int): Bitmap {
+            val bmp = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
+            val c = Canvas(bmp)
+            val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = bg }
+            c.drawPath(shapePath(if (shape == IconShape.ORIGINAL) IconShape.ROUNDED else shape, size.toFloat()), paint)
+            val t = text.trim().take(3).ifEmpty { "?" }
+            paint.color = if (android.graphics.Color.luminance(bg) > 0.6f) 0xFF111111.toInt() else 0xFFFFFFFF.toInt()
+            paint.typeface = android.graphics.Typeface.DEFAULT_BOLD
+            paint.textAlign = Paint.Align.CENTER
+            paint.textSize = size * when (t.codePointCount(0, t.length)) { 1 -> 0.5f; 2 -> 0.38f; else -> 0.28f }
+            val fm = paint.fontMetrics
+            c.drawText(t, size / 2f, size / 2f - (fm.ascent + fm.descent) / 2f, paint)
+            return bmp
+        }
+
+        /** アイコン全体の色の雰囲気（モノクロ・セピア・テーマ色・反転） */
+        fun applyStyle(src: Bitmap, style: IconStyle, tint: Int): Bitmap {
+            if (style == IconStyle.NORMAL) return src
+            val m = android.graphics.ColorMatrix()
+            when (style) {
+                IconStyle.NORMAL -> Unit
+                IconStyle.MONO -> m.setSaturation(0f)
+                IconStyle.SEPIA -> {
+                    m.setSaturation(0f)
+                    m.postConcat(android.graphics.ColorMatrix().apply { setScale(1.08f, 0.9f, 0.68f, 1f) })
+                }
+                IconStyle.THEME -> {
+                    // 明るさだけ残してテーマ色に染める
+                    m.setSaturation(0f)
+                    val r = android.graphics.Color.red(tint) / 255f
+                    val g = android.graphics.Color.green(tint) / 255f
+                    val b = android.graphics.Color.blue(tint) / 255f
+                    m.postConcat(android.graphics.ColorMatrix(floatArrayOf(
+                        r * 1.1f, 0f, 0f, 0f, 20f,
+                        0f, g * 1.1f, 0f, 0f, 20f,
+                        0f, 0f, b * 1.1f, 0f, 20f,
+                        0f, 0f, 0f, 1f, 0f,
+                    )))
+                }
+                IconStyle.NEGATIVE -> m.set(floatArrayOf(
+                    -1f, 0f, 0f, 0f, 255f,
+                    0f, -1f, 0f, 0f, 255f,
+                    0f, 0f, -1f, 0f, 255f,
+                    0f, 0f, 0f, 1f, 0f,
+                ))
+            }
+            val out = Bitmap.createBitmap(src.width, src.height, Bitmap.Config.ARGB_8888)
+            Canvas(out).drawBitmap(src, 0f, 0f, Paint(Paint.FILTER_BITMAP_FLAG).apply { colorFilter = android.graphics.ColorMatrixColorFilter(m) })
+            src.recycle()
+            return out
+        }
+
+        /** アイコンを指定形状のビットマップにする（photo は写真：背景を付けずに全面に敷く） */
+        fun renderShaped(d: Drawable, shape: IconShape, size: Int, photo: Boolean = false): Bitmap {
             val bmp = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
             val canvas = Canvas(bmp)
-            if (shape == IconShape.ORIGINAL) {
+            if (shape == IconShape.ORIGINAL && !photo) {
                 d.setBounds(0, 0, size, size)
                 d.draw(canvas)
                 return bmp
@@ -195,6 +358,9 @@ class AppRepository(private val context: Context, private val scope: CoroutineSc
                 val inset = (size * 0.25f).toInt()
                 d.background?.let { it.setBounds(-inset, -inset, size + inset, size + inset); it.draw(lc) }
                 d.foreground?.let { it.setBounds(-inset, -inset, size + inset, size + inset); it.draw(lc) }
+            } else if (photo) {
+                d.setBounds(0, 0, size, size)
+                d.draw(lc)
             } else {
                 // 旧形式のアイコンは暗い背景の上に少し小さめに置く
                 lc.drawColor(0xFF221133.toInt())

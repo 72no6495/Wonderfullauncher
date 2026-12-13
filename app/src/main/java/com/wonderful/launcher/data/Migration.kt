@@ -110,6 +110,10 @@ object Migration {
             searchColumns = s.searchColumns.coerceIn(3, 6),
             folderColumns = s.folderColumns.coerceIn(3, 6),
             recentCount = s.recentCount.coerceIn(5, 40),
+            batterySaverLevel = s.batterySaverLevel.coerceIn(5, 80),
+            xpTray = s.xpTray.distinct(),
+            xpStartLabel = s.xpStartLabel.take(12),
+            xpUserName = s.xpUserName.take(24),
             rubber = s.rubber.finiteIn(0f, 1f, 0.45f),
             iconFloat = s.iconFloat.finiteIn(0f, 1f, 0f),
             trailLength = s.trailLength.finiteIn(0f, 1f, 0f),
@@ -152,6 +156,7 @@ object Migration {
             lava = s.lava.copy(blobs = s.lava.blobs.coerceIn(1, 20)),
             aurora = s.aurora.copy(ribbons = s.aurora.ribbons.coerceIn(1, 8)),
             vapor = s.vapor.copy(starCount = s.vapor.starCount.coerceIn(0, 500), horizon = s.vapor.horizon.finiteIn(0.3f, 0.85f, 0.62f)),
+            controller = s.controller.copy(commandGapMs = s.controller.commandGapMs.coerceIn(300, 4000)),
             cylinder = s.cylinder.copy(
                 triggerWidthDp = s.cylinder.triggerWidthDp.finiteIn(8f, 60f, 18f),
                 triggerTopDp = s.cylinder.triggerTopDp.finiteIn(0f, 600f, 40f),
@@ -192,6 +197,8 @@ object Migration {
             settings = s,
             sphereApps = d.sphereApps.distinct(),
             dockApps = d.dockApps.distinct(),
+            padBindings = d.padBindings.filter { it.keys.isNotEmpty() && (it.item.app != null || it.item.action != null) }.map { it.copy(keys = it.keys.take(16)) }.take(64),
+            pinnedShortcuts = d.pinnedShortcuts.distinctBy { it.key }.filter { it.key.startsWith(SHORTCUT_PREFIX) },
             cylinderItems = d.cylinderItems.filter { it.app != null || it.action != null }.take(MAX_CYLINDER_ITEMS),
             widgets = widgets,
             topWidget = d.topWidget?.let(::fix),
@@ -331,7 +338,16 @@ object BackupCodec {
  * 実際の描画に使う設定。軽量モードの時は重い演出をまとめて OFF にする
  * （保存されている設定そのものは変えないので、軽量モードを切ると元に戻る）。
  */
-fun LauncherSettings.effective(): LauncherSettings = if (!liteMode) this else copy(
+fun LauncherSettings.effective(lowBattery: Boolean = false): LauncherSettings =
+    if (lowBattery && batterySaver) copy(liteMode = true).lite().let {
+        // 電池が少ない時は、放置したらすぐ止める・自動回転も止める
+        it.copy(
+            idleSleepSec = if (it.idleSleepSec <= 0f || it.idleSleepSec > 20f) 20f else it.idleSleepSec,
+            autoRotate = false,
+        )
+    } else lite()
+
+private fun LauncherSettings.lite(): LauncherSettings = if (!liteMode) this else copy(
     dofBlur = 0f,
     panelBlur = false,
     wallpaperBlur = 0f,

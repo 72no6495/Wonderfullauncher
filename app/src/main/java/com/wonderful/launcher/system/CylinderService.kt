@@ -279,7 +279,15 @@ class CylinderService : Service() {
     private fun entryFor(item: CylinderItem): CylinderEntry? {
         item.action?.let { return CylinderEntry(item, it.label, it.short) }
         val key = item.app ?: return null
+        val data = store.data.value
+        // 名前を変えていればその名前
+        val custom = data.iconOverrides[key]?.label?.takeIf { it.isNotBlank() }
+        shortcutFor(key)?.let { sc ->
+            val name = custom ?: sc.label
+            return CylinderEntry(item, name, name.take(2), iconCache[key])
+        }
         val info = resolve(key) ?: return null
+        if (custom != null) return CylinderEntry(item, custom, custom.take(2), iconCache[key])
         return CylinderEntry(item, info.label?.toString().orEmpty(), info.label?.toString()?.take(2).orEmpty(), iconCache[key])
     }
 
@@ -293,7 +301,12 @@ class CylinderService : Service() {
             val loaded = withContext(Dispatchers.Default) {
                 need.mapNotNull { e ->
                     val key = e.item.app ?: return@mapNotNull null
-                    val d = runCatching { resolve(key)?.getBadgedIcon(density) }.getOrNull() ?: return@mapNotNull null
+                    val sc = shortcutFor(key)
+                    val d = if (sc != null) {
+                        val f = java.io.File(com.wonderful.launcher.data.AppRepository.shortcutIconDir(this@CylinderService), sc.icon)
+                        android.graphics.BitmapFactory.decodeFile(f.absolutePath)
+                            ?.let { android.graphics.drawable.BitmapDrawable(resources, it) } ?: return@mapNotNull null
+                    } else runCatching { resolve(key)?.getBadgedIcon(density) }.getOrNull() ?: return@mapNotNull null
                     val bmp = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
                     d.setBounds(0, 0, size, size)
                     d.draw(Canvas(bmp))
@@ -307,6 +320,9 @@ class CylinderService : Service() {
         }
     }
 
+    private fun shortcutFor(key: String) =
+        if (key.startsWith(com.wonderful.launcher.data.SHORTCUT_PREFIX)) store.data.value.pinnedShortcuts.firstOrNull { it.key == key } else null
+
     private fun resolve(key: String): LauncherActivityInfo? = runCatching {
         val la = getSystemService(LauncherApps::class.java)
         val at = key.lastIndexOf('@')
@@ -318,49 +334,9 @@ class CylinderService : Service() {
         la.resolveActivity(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER).setComponent(cn), user)
     }.getOrNull()
 
-    /** 選んだものを実行する */
+    /** 選んだものを実行する（シリンダーが写らないよう、スクショは引っ込んでから撮る） */
     private fun run(item: CylinderItem) {
-        val key = item.app
-        if (key != null) {
-            val info = resolve(key) ?: return
-            val ok = runCatching {
-                getSystemService(LauncherApps::class.java).startMainActivity(info.componentName, info.user, null, null)
-            }.isSuccess
-            if (ok) {
-                val now = System.currentTimeMillis()
-                store.update { AppOrder.recordLaunch(it, key, now, java.time.LocalDate.now().toEpochDay()) }
-            }
-            return
-        }
-        when (item.action ?: return) {
-            CylinderAction.HOME -> openLauncher(null)
-            CylinderAction.SEARCH -> openLauncher("SEARCH")
-            CylinderAction.RECENT -> openLauncher("RECENT")
-            CylinderAction.FOLDERS -> openLauncher("FOLDERS")
-            CylinderAction.WIDGETS -> openLauncher("WIDGETS")
-            CylinderAction.SETTINGS -> openLauncher("SETTINGS")
-            CylinderAction.NOTIFICATIONS -> SystemActions.expandNotifications(this)
-            CylinderAction.QUICK_SETTINGS -> SystemActions.expandQuickSettings(this)
-            CylinderAction.CAMERA -> SystemActions.openCamera(this)
-            CylinderAction.ASSISTANT -> SystemActions.openAssistant(this)
-            CylinderAction.FLASHLIGHT -> SystemActions.toggleFlashlight(this)
-            CylinderAction.DND -> SystemActions.toggleDnd(this)
-            CylinderAction.ALARM -> SystemActions.openAlarms(this)
-            CylinderAction.LOCK_SCREEN -> SystemActions.lockScreen(this)
-            CylinderAction.SCREENSHOT -> {
-                // シリンダーが写らないよう、引っ込んでから撮る
-                handler.postDelayed({ SystemActions.screenshot(this) }, 350)
-            }
-            CylinderAction.SYSTEM_RECENTS -> SystemActions.globalAction(this, AccessibilityService.GLOBAL_ACTION_RECENTS)
-            CylinderAction.POWER_MENU -> SystemActions.globalAction(this, AccessibilityService.GLOBAL_ACTION_POWER_DIALOG)
-        }
-    }
-
-    private fun openLauncher(panel: String?) {
-        val intent = Intent(this, MainActivity::class.java)
-            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-            .apply { if (panel != null) putExtra(MainActivity.EXTRA_PANEL, panel) }
-        SystemActions.safeStart(this, intent)
+        ItemRunner.run(this, item, screenshotDelayMs = 350)
     }
 
     override fun onDestroy() {

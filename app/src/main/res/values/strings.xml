@@ -1,6 +1,6 @@
 <resources>
     <string name="app_name">wonderful launcher</string>
     <string name="accessibility_label">wonderful launcher ジェスチャー</string>
-    <string name="accessibility_description">ホーム画面のジェスチャーから、画面ロック・スクリーンショット・電源メニュー・タスク一覧などを実行するために使います。画面の内容を読み取ることはありません。</string>
+    <string name="accessibility_description">ホーム画面のジェスチャーから、画面ロック・スクリーンショット・電源メニュー・タスク一覧などを実行するために使います。コントローラーのコマンドを ON にした時だけ、どのアプリを使っている時でもコントローラーのボタン入力を受け取り、登録したボタン・コマンドでアプリなどを開きます（押したボタンの種類だけを見て、入力した文字は保存しません）。画面の内容を読み取ることはありません。</string>
     <string name="badge_service_label">wonderful launcher 通知バッジ</string>
 </resources>
