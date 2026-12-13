@@ -127,6 +127,7 @@ private enum class Tab(val label: String) {
     WIDGETS("ウィジェット"),
     GESTURE("ジェスチャー"),
     CYLINDER("シリンダー"),
+    CONTROLLER("コントローラー"),
     PERMISSIONS("権限"),
     APPS("アプリ管理"),
     SYSTEM("システム"),
@@ -158,6 +159,8 @@ fun SettingsPanel(
     var widgetTarget by remember { mutableStateOf<WidgetTarget?>(null) }
     // シリンダーメニューに入れるアプリを選んでいる
     var cylinderPick by remember { mutableStateOf(false) }
+    // コントローラーのボタン・コマンドで起動するアプリを選んでいる（選んだら呼ぶ）
+    var padPick by remember { mutableStateOf<((String) -> Unit)?>(null) }
 
     Box(modifier) {
     RetroWindow("CONFIG.SYS", onClose, Modifier.fillMaxSize()) {
@@ -203,6 +206,7 @@ fun SettingsPanel(
                             widgetTarget = WidgetTarget.Gesture(it.name)
                         }
                         Tab.CYLINDER -> CylinderSettings(data, apps, icons, vm, onAddApp = { cylinderPick = true })
+                        Tab.CONTROLLER -> ControllerSettings(data, apps, vm, onPickApp = { cb -> padPick = cb })
                         Tab.PERMISSIONS -> PermissionsTab(s, update)
                         Tab.SYSTEM -> SystemTab(s, update, vm)
                         Tab.BACKUP -> BackupTab(vm)
@@ -281,6 +285,19 @@ fun SettingsPanel(
                 cylinderPick = false
             },
             onClose = { cylinderPick = false },
+        )
+    }
+    AnimatedVisibility(
+        visible = padPick != null,
+        enter = fadeIn(tween(180)) + scaleIn(initialScale = 0.9f),
+        exit = fadeOut(tween(150)) + scaleOut(targetScale = 0.9f),
+    ) {
+        AppChooser(
+            title = "ボタン・コマンドで起動するアプリ",
+            apps = apps,
+            icons = icons,
+            onPick = { app -> padPick?.invoke(app.key); padPick = null },
+            onClose = { padPick = null },
         )
     }
     }

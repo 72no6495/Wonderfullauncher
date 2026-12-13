@@ -156,6 +156,7 @@ object Migration {
             lava = s.lava.copy(blobs = s.lava.blobs.coerceIn(1, 20)),
             aurora = s.aurora.copy(ribbons = s.aurora.ribbons.coerceIn(1, 8)),
             vapor = s.vapor.copy(starCount = s.vapor.starCount.coerceIn(0, 500), horizon = s.vapor.horizon.finiteIn(0.3f, 0.85f, 0.62f)),
+            controller = s.controller.copy(commandGapMs = s.controller.commandGapMs.coerceIn(300, 4000)),
             cylinder = s.cylinder.copy(
                 triggerWidthDp = s.cylinder.triggerWidthDp.finiteIn(8f, 60f, 18f),
                 triggerTopDp = s.cylinder.triggerTopDp.finiteIn(0f, 600f, 40f),
@@ -196,6 +197,7 @@ object Migration {
             settings = s,
             sphereApps = d.sphereApps.distinct(),
             dockApps = d.dockApps.distinct(),
+            padBindings = d.padBindings.filter { it.keys.isNotEmpty() && (it.item.app != null || it.item.action != null) }.map { it.copy(keys = it.keys.take(16)) }.take(64),
             pinnedShortcuts = d.pinnedShortcuts.distinctBy { it.key }.filter { it.key.startsWith(SHORTCUT_PREFIX) },
             cylinderItems = d.cylinderItems.filter { it.app != null || it.action != null }.take(MAX_CYLINDER_ITEMS),
             widgets = widgets,

@@ -334,57 +334,9 @@ class CylinderService : Service() {
         la.resolveActivity(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER).setComponent(cn), user)
     }.getOrNull()
 
-    /** 選んだものを実行する */
+    /** 選んだものを実行する（シリンダーが写らないよう、スクショは引っ込んでから撮る） */
     private fun run(item: CylinderItem) {
-        val key = item.app
-        if (key != null) {
-            shortcutFor(key)?.let { sc ->
-                val user = if (sc.userSerial >= 0) getSystemService(UserManager::class.java).getUserForSerialNumber(sc.userSerial) else Process.myUserHandle()
-                if (user != null) runCatching {
-                    getSystemService(LauncherApps::class.java).startShortcut(sc.pkg, sc.shortcutId, null, null, user)
-                    store.update { AppOrder.recordLaunch(it, key, System.currentTimeMillis(), java.time.LocalDate.now().toEpochDay()) }
-                }
-                return
-            }
-            val info = resolve(key) ?: return
-            val ok = runCatching {
-                getSystemService(LauncherApps::class.java).startMainActivity(info.componentName, info.user, null, null)
-            }.isSuccess
-            if (ok) {
-                val now = System.currentTimeMillis()
-                store.update { AppOrder.recordLaunch(it, key, now, java.time.LocalDate.now().toEpochDay()) }
-            }
-            return
-        }
-        when (item.action ?: return) {
-            CylinderAction.HOME -> openLauncher(null)
-            CylinderAction.SEARCH -> openLauncher("SEARCH")
-            CylinderAction.RECENT -> openLauncher("RECENT")
-            CylinderAction.FOLDERS -> openLauncher("FOLDERS")
-            CylinderAction.WIDGETS -> openLauncher("WIDGETS")
-            CylinderAction.SETTINGS -> openLauncher("SETTINGS")
-            CylinderAction.NOTIFICATIONS -> SystemActions.expandNotifications(this)
-            CylinderAction.QUICK_SETTINGS -> SystemActions.expandQuickSettings(this)
-            CylinderAction.CAMERA -> SystemActions.openCamera(this)
-            CylinderAction.ASSISTANT -> SystemActions.openAssistant(this)
-            CylinderAction.FLASHLIGHT -> SystemActions.toggleFlashlight(this)
-            CylinderAction.DND -> SystemActions.toggleDnd(this)
-            CylinderAction.ALARM -> SystemActions.openAlarms(this)
-            CylinderAction.LOCK_SCREEN -> SystemActions.lockScreen(this)
-            CylinderAction.SCREENSHOT -> {
-                // シリンダーが写らないよう、引っ込んでから撮る
-                handler.postDelayed({ SystemActions.screenshot(this) }, 350)
-            }
-            CylinderAction.SYSTEM_RECENTS -> SystemActions.globalAction(this, AccessibilityService.GLOBAL_ACTION_RECENTS)
-            CylinderAction.POWER_MENU -> SystemActions.globalAction(this, AccessibilityService.GLOBAL_ACTION_POWER_DIALOG)
-        }
-    }
-
-    private fun openLauncher(panel: String?) {
-        val intent = Intent(this, MainActivity::class.java)
-            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-            .apply { if (panel != null) putExtra(MainActivity.EXTRA_PANEL, panel) }
-        SystemActions.safeStart(this, intent)
+        ItemRunner.run(this, item, screenshotDelayMs = 350)
     }
 
     override fun onDestroy() {

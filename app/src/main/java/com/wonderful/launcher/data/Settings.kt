@@ -528,6 +528,33 @@ data class PinnedShortcut(
     val icon: String = "",
 )
 
+/**
+ * コントローラーのボタン入力で実行するもの。
+ * hold = true：ホットキーを押しながら keys を順に押して、ホットキーを離すと実行（ほかのアプリにはボタンが届かない）
+ * hold = false：そのまま keys を続けて押すと実行（コマンド。ボタンはほかのアプリにも届く）
+ */
+@Serializable
+data class PadBinding(
+    /** Android のキーコード（KeyEvent.KEYCODE_*） */
+    val keys: List<Int>,
+    val item: CylinderItem,
+    val hold: Boolean = true,
+)
+
+@Serializable
+data class ControllerConfig(
+    /** ホーム画面をコントローラーで操作する */
+    val homeNav: Boolean = true,
+    /** ボタン・コマンドでアプリやショートカットを実行する */
+    val commands: Boolean = false,
+    /** 押しながら入力するボタン（初期値 SELECT / −） */
+    val hotkey: Int = 109,
+    /** コマンドの 1 つ 1 つのボタンの間で待つ最大の時間（ミリ秒） */
+    val commandGapMs: Int = 1200,
+    /** 実行した時に名前を出す・振動する */
+    val feedback: Boolean = true,
+)
+
 /** シリンダーメニューに置ける数 */
 const val MAX_CYLINDER_ITEMS = 24
 
@@ -911,6 +938,7 @@ data class LauncherSettings(
     val mirror: MirrorConfig = MirrorConfig(),
     val camera: CameraConfig = CameraConfig(),
     val cylinder: CylinderConfig = CylinderConfig(),
+    val controller: ControllerConfig = ControllerConfig(),
     val gradientAnimate: Boolean = true,
 
     // ── 時計 ──
@@ -1088,6 +1116,8 @@ data class LauncherData(
     val dailyLaunchDay: Long = 0L,
     /** ブラウザの「ホーム画面に追加」などのショートカット */
     val pinnedShortcuts: List<PinnedShortcut> = emptyList(),
+    /** コントローラーのボタン・コマンド */
+    val padBindings: List<PadBinding> = emptyList(),
     /** アプリごとのアイコン・名前の変更（キー → 変更内容） */
     val iconOverrides: Map<String, IconOverride> = emptyMap(),
     /** シリンダーメニューに並べるもの（上から時計回り） */

@@ -66,6 +66,7 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withTimeoutOrNull
 import androidx.compose.runtime.snapshotFlow
 import android.os.SystemClock
+import kotlinx.coroutines.flow.collectLatest
 import kotlin.math.max
 import kotlin.math.min
 
@@ -90,6 +91,10 @@ fun SphereView(
     onTwoFingerSwipe: (up: Boolean) -> Unit,
     onTapEmpty: ((Offset) -> Unit)? = null,
     modifier: Modifier = Modifier,
+    /** コントローラーからの操作（回す・手前のアプリを起動） */
+    commands: kotlinx.coroutines.flow.SharedFlow<SphereCommand>? = null,
+    /** コントローラーのスティック（-1〜1）。倒している間ずっと回る */
+    stick: kotlinx.coroutines.flow.StateFlow<Pair<Float, Float>>? = null,
 ) {
     val engine = remember { SphereEngine() }
     val fx = remember { SphereFx() }
@@ -226,12 +231,68 @@ fun SphereView(
         launchCb(app, r, opts)
     }
 
+    // ── コントローラー ──
+    // 操作している間（と少しの間）は、手前のアイコンを黄色い枠と名前で強調する
+    val padFocusUntil = remember { longArrayOf(0L) }
+    fun padTouched() {
+        padFocusUntil[0] = SystemClock.uptimeMillis() + 6000L
+        frame.intValue++
+        wake.trySend(Unit)
+    }
+    LaunchedEffect(commands) {
+        commands?.collect { cmd ->
+            padTouched()
+            when (cmd) {
+                is SphereCommand.Rotate -> {
+                    // 隣のアイコンくらいの角度だけ、なめらかに回す
+                    val step = kotlin.math.sqrt(4f * Math.PI.toFloat() / engine.count.coerceAtLeast(4))
+                    repeat(8) {
+                        engine.drag(cmd.dx * step / 8f, cmd.dy * step / 8f)
+                        frame.intValue++
+                        wake.trySend(Unit)
+                        withFrameNanos { }
+                    }
+                }
+                SphereCommand.LaunchFront -> {
+                    val i = engine.frontIndex()
+                    if (i >= 0) {
+                        if (currentSettings.tapEffect != TapEffect.NONE) engine.pulse(i, currentSettings.launchZoom)
+                        launchAt(i)
+                    }
+                }
+            }
+        }
+    }
+    LaunchedEffect(stick) {
+        stick?.collectLatest { (sx, sy) ->
+            if (sx == 0f && sy == 0f) return@collectLatest
+            var last = withFrameNanos { it }
+            while (true) {
+                val now = withFrameNanos { it }
+                val dt = ((now - last) / 1e9f).coerceIn(0f, 0.05f)
+                last = now
+                engine.drag(-sx * dt * 2.6f, -sy * dt * 2.6f)
+                padTouched()
+            }
+        }
+    }
+    // 強調を消すために、時間が来たら 1 回描き直す
+    LaunchedEffect(Unit) {
+        while (true) {
+            kotlinx.coroutines.delay(1000)
+            val until = padFocusUntil[0]
+            if (until != 0L && SystemClock.uptimeMillis() > until) { padFocusUntil[0] = 0L; frame.intValue++; wake.trySend(Unit) }
+        }
+    }
+
     /**
      * アイコンを奥から順に描く。back = true なら奥側だけ、false なら手前側だけ、null なら全部。
      */
     fun DrawScope.drawIcons(back: Boolean?, iconPx: Float) {
         val s = currentSettings
         val front = engine.frontIndex()
+        // コントローラーで操作中は、設定に関係なく手前のアイコンを強調
+        val focusFront = s.focusFrontIcon || padFocusUntil[0] != 0L
         val ringStroke = Stroke(1.5.dp.toPx())
         labelPaint.textSize = s.labelSizeSp.sp.toPx()
         labelPaint.typeface = Typeface.MONOSPACE
@@ -374,8 +435,8 @@ fun SphereView(
                         c.nativeCanvas.drawText(app.label.take(1), x, y + half * 0.35f, initialPaint)
                     }
                 }
-                if (s.iconRing && t > 0.3f) {
-                    val ringColor = if (i == front && s.focusFrontIcon) palette.yellow else palette.cyan
+                if ((s.iconRing || (focusFront && i == front)) && t > 0.3f) {
+                    val ringColor = if (i == front && focusFront) palette.yellow else palette.cyan
                     drawCircle(ringColor.copy(alpha = a * (t - 0.3f) * 1.2f), half + ringStroke.width, center, style = ringStroke)
                 }
             }
@@ -401,8 +462,8 @@ fun SphereView(
 
             // アプリ名
             val showLabel = when (s.labelMode) {
-                LabelMode.NONE -> s.focusFrontIcon && i == front
-                LabelMode.FRONT -> t > 0.78f || (s.focusFrontIcon && i == front)
+                LabelMode.NONE -> focusFront && i == front
+                LabelMode.FRONT -> t > 0.78f || (focusFront && i == front)
                 LabelMode.ALL -> true
             }
             if (showLabel) {
@@ -653,3 +714,11 @@ private const val DOF_SPLIT = 0.5f
 
 /** ワイヤーフレームの奥行きの段階数 */
 private const val WIRE_LEVELS = 4
+
+/** コントローラーから球体への操作 */
+sealed interface SphereCommand {
+    /** 十字キー：隣のアイコンへ（dx・dy は -1 / 0 / 1） */
+    data class Rotate(val dx: Float, val dy: Float) : SphereCommand
+    /** A ボタン：手前のアイコンを起動 */
+    data object LaunchFront : SphereCommand
+}

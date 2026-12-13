@@ -67,6 +67,7 @@ import androidx.compose.foundation.layout.systemBarsPadding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -160,6 +161,8 @@ fun HomeScreen(vm: LauncherViewModel, onAddSystemWidget: AddSystemWidget) {
         // 見た目を変えているアプリ
         var lookKey by remember { mutableStateOf<String?>(null) }
         var chooserTarget by remember { mutableStateOf<WidgetTarget?>(null) }
+        // 小さな画面が開いている間は、コントローラーで球体を動かさない（十字キーは画面の中の移動に使う）
+        SideEffect { vm.overlayOpen = lookKey != null || popupSlot != null || chooserTarget != null }
 
         fun runGesture(slot: GestureSlot) {
             when (s.actionFor(slot)) {
@@ -335,6 +338,8 @@ fun HomeScreen(vm: LauncherViewModel, onAddSystemWidget: AddSystemWidget) {
                         onTapEmpty = if ((s.wallpaperType == WallpaperType.LIFE || s.wallpaperType == WallpaperType.LIFE_FOLLOW) && s.life.touch) {
                             { pos -> WallpaperTouch.taps.tryEmit(pos) }
                         } else null,
+                        commands = vm.sphereCommands,
+                        stick = vm.stick,
                     )
                     if (sphereApps.isEmpty() && apps.isNotEmpty()) {
                         EmptyMessage(

@@ -104,6 +104,14 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
     private val _todayTop = MutableStateFlow<List<RecentItem>>(emptyList())
     val todayTop = _todayTop.asStateFlow()
 
+    // ── コントローラー ──
+    /** 十字キー・A ボタンからの球体の操作 */
+    val sphereCommands = MutableSharedFlow<com.wonderful.launcher.ui.sphere.SphereCommand>(extraBufferCapacity = 16)
+    /** 左スティックの傾き */
+    val stick = MutableStateFlow(0f to 0f)
+    /** パネル以外の小さな画面（見た目の変更など）が開いているか。開いている間はコントローラーで球体を動かさない */
+    @Volatile var overlayOpen = false
+
     /** HOME ボタンが押された回数。スフィアのリセットに使う */
     private val _homePresses = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
     val homePresses: SharedFlow<Unit> = _homePresses.asSharedFlow()
@@ -344,6 +352,7 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
 
     fun openPanel(p: Panel, origin: TransformOrigin = TransformOrigin.Center) {
         panelOrigin = origin
+        stick.value = 0f to 0f
         if (p == Panel.RECENT) refreshRecent()
         _panel.value = p
     }
@@ -490,6 +499,16 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
         if (i < 0 || i == j) return@update d
         list.removeAt(i); list.add(j, key)
         d.copy(dockApps = list)
+    }
+
+    // ── コントローラーのボタン・コマンド ──
+
+    fun addPadBinding(b: com.wonderful.launcher.data.PadBinding) = store.update { d ->
+        if (d.padBindings.size >= 64) d else d.copy(padBindings = d.padBindings + b)
+    }
+
+    fun removePadBinding(index: Int) = store.update { d ->
+        d.copy(padBindings = d.padBindings.filterIndexed { i, _ -> i != index })
     }
 
     // ── シリンダーメニュー ──

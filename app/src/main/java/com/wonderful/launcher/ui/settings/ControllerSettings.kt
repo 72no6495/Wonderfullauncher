@@ -1,0 +1,202 @@
+package com.wonderful.launcher.ui.settings
+
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.lifecycle.compose.LifecycleResumeEffect
+import com.wonderful.launcher.data.AppInfo
+import com.wonderful.launcher.data.CylinderAction
+import com.wonderful.launcher.data.CylinderItem
+import com.wonderful.launcher.data.LauncherData
+import com.wonderful.launcher.data.PadBinding
+import com.wonderful.launcher.data.PadCommandMatcher
+import com.wonderful.launcher.data.SpecialPermission
+import com.wonderful.launcher.system.ControllerHub
+import com.wonderful.launcher.ui.LauncherViewModel
+import com.wonderful.launcher.ui.components.RetroButton
+import com.wonderful.launcher.ui.components.RetroLabel
+import com.wonderful.launcher.ui.components.SectionHeader
+import com.wonderful.launcher.ui.theme.LocalPalette
+
+/** 何を記録しているか */
+private enum class Capturing { NONE, HOTKEY, KEYS }
+
+/** 設定 →「コントローラー」 */
+@Composable
+fun ControllerSettings(
+    data: LauncherData,
+    apps: List<AppInfo>,
+    vm: LauncherViewModel,
+    onPickApp: ((String) -> Unit) -> Unit,
+) {
+    val p = LocalPalette.current
+    val context = LocalContext.current
+    val c = data.settings.controller
+    var devices by remember { mutableStateOf(ControllerHub.connected()) }
+    var a11y by remember { mutableStateOf(SpecialPermission.ACCESSIBILITY.isGranted(context)) }
+    LifecycleResumeEffect(Unit) {
+        devices = ControllerHub.connected()
+        a11y = SpecialPermission.ACCESSIBILITY.isGranted(context)
+        onPauseOrDispose { }
+    }
+
+    // ── 追加中のボタン・コマンド ──
+    var editing by remember { mutableStateOf(false) }
+    var hold by remember { mutableStateOf(true) }
+    val keys = remember { mutableStateListOf<Int>() }
+    var target by remember { mutableStateOf<CylinderItem?>(null) }
+    var capturing by remember { mutableStateOf(Capturing.NONE) }
+    // ボタンを記録している間だけ、コントローラーの入力をここで受け取る
+    DisposableEffect(capturing, hold, c.hotkey) {
+        ControllerHub.capture = when (capturing) {
+            Capturing.NONE -> null
+            Capturing.HOTKEY -> { code ->
+                vm.updateSettings { it.copy(controller = it.controller.copy(hotkey = code)) }
+                capturing = Capturing.NONE
+            }
+            Capturing.KEYS -> { code -> if (!(hold && code == c.hotkey) && keys.size < 16) keys += code }
+        }
+        onDispose { ControllerHub.capture = null }
+    }
+    fun resetDraft() { editing = false; keys.clear(); target = null; capturing = Capturing.NONE; hold = true }
+
+    SectionHeader("コントローラー")
+    RetroLabel(
+        if (devices.isEmpty()) "つながっているコントローラーはありません（Bluetooth で接続してください）"
+        else "接続中: " + devices.joinToString("、"),
+        size = 12.sp, color = if (devices.isEmpty()) p.yellow else p.mint, maxLines = 3,
+    )
+    RetroButton("接続を調べ直す", { devices = ControllerHub.connected() }, color = p.cyan)
+    RetroLabel(
+        "8BitDo Micro などは「ゲームパッド（Android / D-input）」モードがおすすめです。キーボードモードでも使えます。",
+        size = 11.sp, color = p.text.copy(alpha = 0.6f), maxLines = 3,
+    )
+
+    SectionHeader("ホーム画面の操作")
+    SwitchSetting("コントローラーでホーム画面を操作", c.homeNav) { v -> vm.updateSettings { it.copy(controller = it.controller.copy(homeNav = v)) } }
+    if (c.homeNav) {
+        listOf(
+            "十字キー / 左スティック" to "球体を回す（手前のアイコンが黄色い枠で選ばれる）",
+            "A" to "手前のアプリを起動",
+            "X / Y" to "検索 / フォルダ",
+            "L / R" to "最近 / ウィジェット",
+            "L2 / R2" to "大きく回す",
+            "START（+）" to "設定",
+            "パネルの中" to "十字キーで移動・A で決定・B で戻る",
+        ).forEach { (k, v) ->
+            Row(Modifier.fillMaxWidth().padding(vertical = 2.dp)) {
+                RetroLabel(k, size = 12.sp, color = p.yellow, modifier = Modifier.width(130.dp))
+                RetroLabel(v, size = 12.sp, maxLines = 2, modifier = Modifier.weight(1f))
+            }
+        }
+    }
+
+    SectionHeader("ボタン・コマンドで起動")
+    SwitchSetting(
+        "ボタン・コマンドでアプリやショートカットを実行", c.commands,
+        "ホットキーを押しながらボタンを押す方法と、決めた順にボタンを続けて押す「コマンド」の 2 種類",
+    ) { v -> vm.updateSettings { it.copy(controller = it.controller.copy(commands = v)) } }
+    if (c.commands) {
+        if (!a11y) {
+            RetroLabel(
+                "いまはランチャーを開いている時だけ使えます。ほかのアプリを使っている時も使うには「ユーザー補助」を ON にしてください",
+                size = 12.sp, color = p.yellow, maxLines = 4,
+            )
+            RetroButton("ユーザー補助を開く", { SpecialPermission.ACCESSIBILITY.request(context) }, Modifier.fillMaxWidth(), color = p.yellow, filled = true)
+        } else {
+            RetroLabel("ユーザー補助が ON なので、どのアプリを使っている時でも使えます ✓", size = 12.sp, color = p.mint, maxLines = 2)
+        }
+        Spacer(Modifier.height(6.dp))
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            RetroLabel("ホットキー: ${PadCommandMatcher.keyName(c.hotkey)}", size = 14.sp, modifier = Modifier.weight(1f))
+            RetroButton(
+                if (capturing == Capturing.HOTKEY) "ボタンを押して…" else "変える",
+                { capturing = if (capturing == Capturing.HOTKEY) Capturing.NONE else Capturing.HOTKEY },
+                color = p.cyan, filled = capturing == Capturing.HOTKEY,
+            )
+        }
+        RetroLabel("ホットキーは、押している間ほかのアプリに届かなくなります。ゲームであまり使わないボタン（★・HOME・SELECT など）がおすすめ", size = 11.sp, color = p.text.copy(alpha = 0.6f), maxLines = 3)
+        SliderSetting("コマンドのボタンの間隔", c.commandGapMs.toFloat(), 300f..4000f, "これより間が空くと最初からやり直し", format = { "%.1f秒".format(it / 1000f) }) { v ->
+            vm.updateSettings { it.copy(controller = it.controller.copy(commandGapMs = v.toInt())) }
+        }
+        SwitchSetting("実行した時に名前を出して振動", c.feedback) { v -> vm.updateSettings { it.copy(controller = it.controller.copy(feedback = v)) } }
+
+        SectionHeader("登録したボタン・コマンド（${data.padBindings.size}）")
+        val byKey = remember(apps) { apps.associateBy { it.key } }
+        fun targetName(item: CylinderItem) = item.action?.label ?: item.app?.let { byKey[it]?.label } ?: "（見つかりません）"
+        if (data.padBindings.isEmpty()) RetroLabel("まだありません", size = 12.sp, color = p.cyan)
+        data.padBindings.forEachIndexed { i, b ->
+            Row(Modifier.fillMaxWidth().padding(vertical = 3.dp), verticalAlignment = Alignment.CenterVertically) {
+                RetroLabel(
+                    (if (b.hold) PadCommandMatcher.keyName(c.hotkey) + " ＋ " else "コマンド ") + PadCommandMatcher.describe(b.keys) + "\n→ " + targetName(b.item),
+                    size = 12.sp, maxLines = 3, modifier = Modifier.weight(1f),
+                )
+                RetroButton("✕", { vm.removePadBinding(i) }, color = p.pink)
+            }
+        }
+        Spacer(Modifier.height(6.dp))
+        if (!editing) {
+            RetroButton("＋ ボタン・コマンドを追加", { editing = true }, Modifier.fillMaxWidth(), color = p.mint)
+        } else {
+            RetroLabel("1. 入力のしかた", size = 12.sp, color = p.cyan)
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                RetroButton("ホットキー＋ボタン", { hold = true; keys.clear() }, color = p.cyan, filled = hold)
+                RetroButton("コマンド（そのまま入力）", { hold = false; keys.clear() }, color = p.cyan, filled = !hold)
+            }
+            RetroLabel(
+                if (hold) "${PadCommandMatcher.keyName(c.hotkey)} を押しながら、下で記録したボタンを順に押して離すと実行（例: ${PadCommandMatcher.keyName(c.hotkey)}＋A）"
+                else "記録したボタンを、この順に続けて押すと実行（例: ↑ ↑ ↓ ↓ A）。ボタンはほかのアプリにもそのまま届きます",
+                size = 11.sp, color = p.text.copy(alpha = 0.6f), maxLines = 3,
+            )
+            RetroLabel("2. ボタン", size = 12.sp, color = p.cyan)
+            RetroLabel(if (keys.isEmpty()) "（まだありません）" else PadCommandMatcher.describe(keys), size = 16.sp, color = p.yellow, maxLines = 2)
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                RetroButton(
+                    if (capturing == Capturing.KEYS) "記録を止める" else "コントローラーで記録",
+                    { capturing = if (capturing == Capturing.KEYS) Capturing.NONE else Capturing.KEYS },
+                    color = p.yellow, filled = capturing == Capturing.KEYS,
+                )
+                RetroButton("消す", { keys.clear() }, color = p.pink, enabled = keys.isNotEmpty())
+            }
+            RetroLabel("3. 実行するもの: " + (target?.let(::targetName) ?: "未選択"), size = 12.sp, color = p.cyan, maxLines = 2)
+            RetroButton("アプリを選ぶ", { onPickApp { key -> target = CylinderItem(app = key) } }, color = p.mint)
+            Row(Modifier.horizontalScroll(rememberScrollState()).padding(vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                CylinderAction.entries.forEach { a ->
+                    RetroButton(a.label + if (a.needsAccessibility) "*" else "", { target = CylinderItem(action = a) }, color = p.purple, filled = target?.action == a)
+                }
+            }
+            val dup = data.padBindings.any { it.hold == hold && it.keys == keys.toList() }
+            if (dup) RetroLabel("同じボタンの登録がもうあります", size = 11.sp, color = p.pink)
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                RetroButton("やめる", { resetDraft() }, color = p.pink)
+                RetroButton(
+                    "登録する",
+                    {
+                        val t = target ?: return@RetroButton
+                        vm.addPadBinding(PadBinding(keys.toList(), t, hold))
+                        resetDraft()
+                    },
+                    Modifier.weight(1f), color = p.mint, filled = true, enabled = keys.isNotEmpty() && target != null && !dup,
+                )
+            }
+        }
+    }
+}
