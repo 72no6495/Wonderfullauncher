@@ -984,6 +984,8 @@ data class LauncherSettings(
     /** XP風：右側に並べるもの（この順で並ぶ） */
     val xpTray: List<TrayItem> = listOf(TrayItem.NOTIFICATIONS, TrayItem.BATTERY, TrayItem.CLOCK),
     val xpStartLabel: String = "スタート",
+    /** スタートボタンの絵を、Windows の旗ではなくこのアプリのアイコンにする */
+    val xpStartAppIcon: Boolean = false,
     val xpUserName: String = "ユーザー",
 
     // ── ジェスチャー ──

@@ -52,6 +52,11 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Popup
 import androidx.compose.ui.window.PopupProperties
+import androidx.compose.foundation.Image
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.res.painterResource
+import com.wonderful.launcher.R
 import com.wonderful.launcher.data.AppInfo
 import com.wonderful.launcher.data.LauncherSettings
 import com.wonderful.launcher.data.TrayItem
@@ -105,7 +110,7 @@ fun XpTaskbar(
                 .background(Brush.verticalGradient(0f to BarTop, 0.12f to BarMid, 0.85f to BarMid, 1f to BarBottom)),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            StartButton(s.xpStartLabel, menuOpen) { menuOpen = !menuOpen }
+            StartButton(s.xpStartLabel, s.xpStartAppIcon, menuOpen) { menuOpen = !menuOpen }
             // クイック起動（ピン留めしたアプリ）
             Row(
                 Modifier.weight(1f).padding(horizontal = 6.dp).horizontalScroll(rememberScrollState()),
@@ -143,7 +148,7 @@ fun XpTaskbar(
 }
 
 @Composable
-private fun StartButton(label: String, pressed: Boolean, onClick: () -> Unit) {
+private fun StartButton(label: String, appIcon: Boolean, pressed: Boolean, onClick: () -> Unit) {
     val shape = RoundedCornerShape(topEnd = 14.dp, bottomEnd = 14.dp)
     Row(
         Modifier
@@ -157,7 +162,7 @@ private fun StartButton(label: String, pressed: Boolean, onClick: () -> Unit) {
             .padding(start = 10.dp, end = 18.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        WindowsFlag(Modifier.size(22.dp))
+        if (appIcon) AppLogo(Modifier.size(26.dp)) else WindowsFlag(Modifier.size(22.dp))
         Spacer(Modifier.width(6.dp))
         Text(
             label,
@@ -166,6 +171,19 @@ private fun StartButton(label: String, pressed: Boolean, onClick: () -> Unit) {
                 shadow = Shadow(Color(0xAA000000), Offset(1.5f, 1.5f), 2f),
             ),
             maxLines = 1,
+        )
+    }
+}
+
+/** このアプリのアイコン（背景と前景を重ねて丸く切り抜く） */
+@Composable
+private fun AppLogo(modifier: Modifier) {
+    Box(modifier.clip(CircleShape).border(1.dp, Color.White.copy(alpha = 0.6f), CircleShape)) {
+        Image(painterResource(R.drawable.ic_launcher_background), null, Modifier.matchParentSize(), contentScale = ContentScale.Crop)
+        // アダプティブアイコンは 108 のうち真ん中の 72 が見える範囲なので、その分だけ拡大して切り抜く
+        Image(
+            painterResource(R.drawable.ic_launcher_foreground), null,
+            Modifier.matchParentSize().graphicsLayer { scaleX = 1.5f; scaleY = 1.5f },
         )
     }
 }

@@ -783,6 +783,7 @@ private fun XpDockSettings(s: LauncherSettings, u: Update) {
     Spacer(Modifier.height(6.dp))
     RetroLabel("スタートボタンの文字", size = 12.sp, color = p.cyan)
     RetroTextField(s.xpStartLabel, { v -> u { it.copy(xpStartLabel = v.take(12)) } }, "スタート", Modifier.fillMaxWidth())
+    SwitchSetting("スタートボタンの絵をこのアプリのアイコンにする", s.xpStartAppIcon, "OFF なら Windows 風の 4 色の旗") { v -> u { it.copy(xpStartAppIcon = v) } }
     Spacer(Modifier.height(6.dp))
     RetroLabel("スタートメニューに出す名前", size = 12.sp, color = p.cyan)
     RetroTextField(s.xpUserName, { v -> u { it.copy(xpUserName = v.take(24)) } }, "ユーザー", Modifier.fillMaxWidth())
