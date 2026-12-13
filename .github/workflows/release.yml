@@ -45,6 +45,11 @@ jobs:
           SIGNING_KEY_ALIAS: ${{ secrets.SIGNING_KEY_ALIAS }}
           SIGNING_KEY_PASSWORD: ${{ secrets.SIGNING_KEY_PASSWORD }}
         run: ./gradlew assembleRelease --stacktrace
+      - name: Show signing certificate
+        run: |
+          BT=$(ls "$ANDROID_HOME/build-tools" | sort -V | tail -1)
+          FP=$("$ANDROID_HOME/build-tools/$BT/apksigner" verify --print-certs app/build/outputs/apk/release/app-release.apk | grep -m1 "SHA-256 digest" | sed 's/.*: //')
+          echo "::notice title=release APK signing certificate::SHA-256 $FP"
       - name: Rename APK
         run: cp app/build/outputs/apk/release/app-release.apk "wonderful-launcher-${TAG}.apk"
       - uses: softprops/action-gh-release@v2
