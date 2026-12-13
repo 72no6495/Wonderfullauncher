@@ -464,6 +464,70 @@ enum class CylinderAction(val label: String, val short: String, val needsAccessi
     POWER_MENU("電源メニュー", "電源", needsAccessibility = true),
 }
 
+/** ドックの見た目 */
+enum class DockStyle(val label: String) {
+    CLASSIC("いつものドック"),
+    XP("Windows XP風"),
+}
+
+/** XP風ドックの右側（通知領域）に並べるもの */
+enum class TrayItem(val label: String) {
+    NOTIFICATIONS("通知の数"),
+    BATTERY("電池"),
+    DATE("日付"),
+    CLOCK("時刻"),
+    WEEKDAY("曜日"),
+}
+
+/** アイコン全体の色の雰囲気 */
+enum class IconStyle(val label: String) {
+    NORMAL("そのまま"),
+    MONO("モノクロ"),
+    SEPIA("セピア"),
+    THEME("テーマ色"),
+    NEGATIVE("反転"),
+}
+
+/**
+ * アプリ 1 つごとの見た目の変更。どれか 1 つのアイコンの指定と、名前の変更
+ */
+@Serializable
+data class IconOverride(
+    /** アイコンパックの中の絵（パッケージ名と drawable 名） */
+    val packPkg: String? = null,
+    val drawable: String? = null,
+    /** ギャラリーから選んだ画像（アプリ内に保存したファイル名） */
+    val image: String? = null,
+    /** 文字アイコン（文字と背景色） */
+    val text: String? = null,
+    val textBg: Long = 0xFFFF4FA3,
+    /** 表示名（空なら元の名前） */
+    val label: String? = null,
+) {
+    val hasIcon: Boolean get() = image != null || text != null || (packPkg != null && drawable != null)
+}
+
+/** ショートカットのキーの先頭 */
+const val SHORTCUT_PREFIX = "shortcut:"
+
+/** ショートカットのキー（仕事用プロファイルならユーザー番号を付ける） */
+fun shortcutKey(pkg: String, id: String, userSerial: Long = -1L): String =
+    SHORTCUT_PREFIX + pkg + "/" + id + if (userSerial >= 0) "@$userSerial" else ""
+
+/** ブラウザの「ホーム画面に追加」などで置かれたショートカット */
+@Serializable
+data class PinnedShortcut(
+    /** AppInfo.key として使う一意キー（"shortcut:パッケージ/ID"） */
+    val key: String,
+    val pkg: String,
+    val shortcutId: String,
+    /** 仕事用プロファイルなどのユーザー（-1 = 自分） */
+    val userSerial: Long = -1L,
+    val label: String,
+    /** アプリ内に保存したアイコンのファイル名 */
+    val icon: String = "",
+)
+
 /** シリンダーメニューに置ける数 */
 const val MAX_CYLINDER_ITEMS = 24
 
@@ -775,6 +839,11 @@ data class LauncherSettings(
     val labelMode: LabelMode = LabelMode.FRONT,
     val labelSizeSp: Float = 11f,
     val iconShape: IconShape = IconShape.CIRCLE,
+    /** アイコンパック（パッケージ名。空なら使わない） */
+    val iconPack: String = "",
+    /** アイコンパックに無いアプリにも、パックの背景や枠を付ける */
+    val iconPackFallback: Boolean = true,
+    val iconStyle: IconStyle = IconStyle.NORMAL,
     val iconGlow: Boolean = true,
     val glowIntensity: Float = 0.6f,
     val iconRing: Boolean = true,
@@ -883,6 +952,11 @@ data class LauncherSettings(
     val showDock: Boolean = true,
     val dockIconSizeDp: Float = 50f,
     val dockGlass: Boolean = true,
+    val dockStyle: DockStyle = DockStyle.CLASSIC,
+    /** XP風：右側に並べるもの（この順で並ぶ） */
+    val xpTray: List<TrayItem> = listOf(TrayItem.NOTIFICATIONS, TrayItem.BATTERY, TrayItem.CLOCK),
+    val xpStartLabel: String = "スタート",
+    val xpUserName: String = "ユーザー",
 
     // ── ジェスチャー ──
     val doubleTapAction: GestureAction = GestureAction.NOTIFICATIONS,
@@ -945,6 +1019,9 @@ data class LauncherSettings(
     // ── 軽量化 ──
     /** ぼかし・残像・粒・画面エフェクトなど重い演出をまとめて止める */
     val liteMode: Boolean = false,
+    /** 電池が少なくなったら（充電していない時）自動で軽量モードにする */
+    val batterySaver: Boolean = true,
+    val batterySaverLevel: Int = 30,
     /** 描画の最大フレームレート（0 = 制限なし＝画面の最大。144Hz の端末だと 144fps になり発熱する） */
     val fpsLimit: Int = 60,
     /** 何秒操作しないと動く壁紙と自動回転を止めるか（0 = 止めない） */
@@ -1009,6 +1086,10 @@ data class LauncherData(
     val dailyLaunches: Map<String, Int> = emptyMap(),
     /** [dailyLaunches] を数えている日（1970-01-01 からの日数） */
     val dailyLaunchDay: Long = 0L,
+    /** ブラウザの「ホーム画面に追加」などのショートカット */
+    val pinnedShortcuts: List<PinnedShortcut> = emptyList(),
+    /** アプリごとのアイコン・名前の変更（キー → 変更内容） */
+    val iconOverrides: Map<String, IconOverride> = emptyMap(),
     /** シリンダーメニューに並べるもの（上から時計回り） */
     val cylinderItems: List<CylinderItem> = listOf(
         CylinderItem(action = CylinderAction.HOME),

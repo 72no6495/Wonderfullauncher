@@ -61,6 +61,9 @@ import com.wonderful.launcher.data.LauncherData
 import com.wonderful.launcher.data.LauncherSettings
 import com.wonderful.launcher.data.OrientationMode
 import com.wonderful.launcher.data.PalettePreset
+import com.wonderful.launcher.data.AppOrder
+import com.wonderful.launcher.data.TrayItem
+import com.wonderful.launcher.data.DockStyle
 import com.wonderful.launcher.data.PanelAnim
 import com.wonderful.launcher.data.RecentSource
 import com.wonderful.launcher.data.SortOrder
@@ -111,6 +114,7 @@ private enum class Tab(val label: String) {
     SPHERE("球体"),
     BUTTONS("ボタン"),
     LOOK("見た目"),
+    ICONS("アイコン"),
     EFFECTS("エフェクト"),
     CHARGE("充電"),
     PETS("飼育"),
@@ -184,6 +188,7 @@ fun SettingsPanel(
                         Tab.SPHERE -> SphereTab(s, update, vm, onResetSphere)
                         Tab.BUTTONS -> ButtonsTab(s, update)
                         Tab.LOOK -> LookTab(s, update)
+                        Tab.ICONS -> IconSettingsTab(data, apps, icons, vm)
                         Tab.EFFECTS -> EffectsTab(s, update)
                         Tab.CHARGE -> ChargeTab(s, update, vm)
                         Tab.PETS -> com.wonderful.launcher.ui.pets.PetSettingsContent(data.settings, vm, inPetMode = false)
@@ -367,7 +372,7 @@ private fun SphereTab(s: LauncherSettings, u: Update, vm: LauncherViewModel, onR
     ActionSetting("回転をリセット", "RESET", color = LocalPalette.current.pink) { onResetSphere() }
 
     SectionHeader("アイコン")
-    ChoiceSetting("アイコンの形", IconShape.entries, s.iconShape, { it.label }) { v -> u { it.copy(iconShape = v) } }
+    ChoiceSetting("アイコンの形", IconShape.entries, s.iconShape, { it.label }, "アイコンパックや色の雰囲気は「アイコン」タブで") { v -> u { it.copy(iconShape = v) } }
     SwitchSetting("ネオングロー", s.iconGlow, "手前のアイコンを光らせる") { v -> u { it.copy(iconGlow = v) } }
     if (s.iconGlow) SliderSetting("グローの強さ", s.glowIntensity, 0.05f..1f, format = ::pct) { v -> u { it.copy(glowIntensity = v) } }
     SwitchSetting("アイコンの輪郭リング", s.iconRing) { v -> u { it.copy(iconRing = v) } }
@@ -507,6 +512,15 @@ private fun PerformanceTab(s: LauncherSettings, u: Update) {
         "30fps・30秒放置で停止・ぼかし/残像/画面エフェクトOFF（壁紙と球体の見た目はそのまま）",
         size = 11.sp, color = p.text.copy(alpha = 0.6f), maxLines = 3,
     )
+
+    SectionHeader("電池が少ない時")
+    SwitchSetting(
+        "電池が少なくなったら自動で軽量化", s.batterySaver,
+        "充電していない時に残量が下の値を切ると、軽量モードと同じく重い演出を止め、自動回転を止めて、放置したらすぐ止まるようにします。充電するか残量が戻れば元どおり",
+    ) { v -> u { it.copy(batterySaver = v) } }
+    if (s.batterySaver) {
+        SliderSetting("自動で軽量化する残量", s.batterySaverLevel.toFloat(), 5f..80f, format = { "${it.toInt()}%未満" }) { v -> u { it.copy(batterySaverLevel = v.toInt()) } }
+    }
 
     SectionHeader("軽量モード")
     SwitchSetting(
@@ -716,8 +730,13 @@ private fun FolderDockTab(
 
     SectionHeader("ドック")
     SwitchSetting("ドックを表示", s.showDock) { v -> u { it.copy(showDock = v) } }
-    SliderSetting("ドックのアイコンサイズ", s.dockIconSizeDp, 36f..72f, format = { "${it.toInt()}dp" }) { v -> u { it.copy(dockIconSizeDp = v) } }
-    SwitchSetting("すりガラス背景", s.dockGlass) { v -> u { it.copy(dockGlass = v) } }
+    ChoiceSetting("ドックの見た目", DockStyle.entries, s.dockStyle, { it.label }) { v -> u { it.copy(dockStyle = v) } }
+    if (s.dockStyle == DockStyle.CLASSIC) {
+        SliderSetting("ドックのアイコンサイズ", s.dockIconSizeDp, 36f..72f, format = { "${it.toInt()}dp" }) { v -> u { it.copy(dockIconSizeDp = v) } }
+        SwitchSetting("すりガラス背景", s.dockGlass) { v -> u { it.copy(dockGlass = v) } }
+    } else {
+        XpDockSettings(s, u)
+    }
     RetroLabel("ドックのアプリ（最大${LauncherViewModel.DOCK_MAX}個・アプリ長押し→「ドックに追加」）", size = 11.sp, color = p.cyan, maxLines = 2)
     Spacer(Modifier.height(6.dp))
     val byKey = apps.associateBy { it.key }
@@ -731,6 +750,44 @@ private fun FolderDockTab(
             RetroButton("▶", { vm.moveDock(app.key, 1) }, color = p.cyan)
             Spacer(Modifier.width(4.dp))
             RetroButton("✕", { vm.toggleDock(app.key) }, color = p.pink)
+        }
+    }
+}
+
+/** Windows XP 風ドックの設定：スタートボタンの文字・ユーザー名・右側に並べるもの */
+@Composable
+private fun XpDockSettings(s: LauncherSettings, u: Update) {
+    val p = LocalPalette.current
+    RetroLabel(
+        "左のスタートボタンでスタートメニュー（よく使うアプリ・すべてのプログラム・検索・設定など）が開きます。" +
+            "下のアプリ（ドックに追加したもの）が小さくピン留めされます。",
+        size = 11.sp, color = p.text.copy(alpha = 0.65f), maxLines = 4,
+    )
+    Spacer(Modifier.height(6.dp))
+    RetroLabel("スタートボタンの文字", size = 12.sp, color = p.cyan)
+    RetroTextField(s.xpStartLabel, { v -> u { it.copy(xpStartLabel = v.take(12)) } }, "スタート", Modifier.fillMaxWidth())
+    Spacer(Modifier.height(6.dp))
+    RetroLabel("スタートメニューに出す名前", size = 12.sp, color = p.cyan)
+    RetroTextField(s.xpUserName, { v -> u { it.copy(xpUserName = v.take(24)) } }, "ユーザー", Modifier.fillMaxWidth())
+    Spacer(Modifier.height(8.dp))
+    RetroLabel("右側（通知領域）に並べるもの", size = 12.sp, color = p.cyan)
+    RetroLabel("ON にしたものが左からこの順で並びます。▲▼で入れ替え", size = 11.sp, color = p.text.copy(alpha = 0.6f))
+    // ON のものを先に（並び順どおり）、OFF のものを後ろに
+    val order = s.xpTray + TrayItem.entries.filter { it !in s.xpTray }
+    order.forEach { item ->
+        val on = item in s.xpTray
+        val i = s.xpTray.indexOf(item)
+        Row(Modifier.fillMaxWidth().padding(vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
+            Box(Modifier.weight(1f)) {
+                SwitchSetting(item.label, on) { v ->
+                    u { it.copy(xpTray = if (v) it.xpTray + item else it.xpTray - item) }
+                }
+            }
+            if (on) {
+                RetroButton("▲", { u { it.copy(xpTray = AppOrder.move(it.xpTray, i, i - 1)) } }, color = p.cyan, enabled = i > 0)
+                Spacer(Modifier.width(4.dp))
+                RetroButton("▼", { u { it.copy(xpTray = AppOrder.move(it.xpTray, i, i + 1)) } }, color = p.cyan, enabled = i < s.xpTray.lastIndex)
+            }
         }
     }
 }

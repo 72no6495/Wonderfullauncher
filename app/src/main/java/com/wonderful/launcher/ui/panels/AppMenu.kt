@@ -55,6 +55,8 @@ fun AppMenu(
     vm: LauncherViewModel,
     onDismiss: () -> Unit,
     modifier: Modifier = Modifier,
+    /** 「見た目を変える」を押した時 */
+    onEditLook: (AppInfo) -> Unit = {},
 ) {
     val p = LocalPalette.current
     val context = LocalContext.current
@@ -111,7 +113,12 @@ fun AppMenu(
                         vm.toggleHidden(app.key); onDismiss()
                     }
                     MenuItem(Glyph.EDIT, "アプリ情報", p.cyan) { SystemActions.openAppInfo(context, app); onDismiss() }
-                    MenuItem(Glyph.TRASH, "アンインストール", p.pink) { SystemActions.uninstall(context, app); onDismiss() }
+                    MenuItem(Glyph.EDIT, "見た目を変える（アイコン・名前）", p.mint) { onEditLook(app); onDismiss() }
+                    if (app.shortcutId != null) {
+                        MenuItem(Glyph.TRASH, "ショートカットを削除", p.pink) { vm.removeShortcut(app.key); onDismiss() }
+                    } else {
+                        MenuItem(Glyph.TRASH, "アンインストール", p.pink) { SystemActions.uninstall(context, app); onDismiss() }
+                    }
                 } else {
                     MenuItem(Glyph.BACK, "戻る", p.text) { folderMode = false }
                     MenuItem(Glyph.PLUS, "新しいフォルダを作って追加", p.mint) {

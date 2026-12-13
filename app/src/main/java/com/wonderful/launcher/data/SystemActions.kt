@@ -36,7 +36,10 @@ object SystemActions {
     fun launch(context: Context, app: AppInfo, bounds: Rect? = null, opts: Bundle? = null): Boolean {
         val la = context.getSystemService(LauncherApps::class.java)
         return runCatching {
-            la.startMainActivity(app.component, app.user, bounds, opts)
+            val sid = app.shortcutId
+            // Web サイトなどのピン留めショートカット
+            if (sid != null) la.startShortcut(app.packageName, sid, bounds, opts, app.user)
+            else la.startMainActivity(app.component, app.user, bounds, opts)
             true
         }.getOrElse {
             Toast.makeText(context, "起動できませんでした: ${app.label}", Toast.LENGTH_SHORT).show()
@@ -46,7 +49,13 @@ object SystemActions {
 
     fun openAppInfo(context: Context, app: AppInfo) {
         val la = context.getSystemService(LauncherApps::class.java)
-        runCatching { la.startAppDetailsActivity(app.component, app.user, null, null) }
+        runCatching {
+            if (app.shortcutId != null) {
+                // ショートカットは、元のアプリ（ブラウザなど）の情報を開く
+                val main = la.getActivityList(app.packageName, app.user).firstOrNull()?.componentName ?: return@runCatching
+                la.startAppDetailsActivity(main, app.user, null, null)
+            } else la.startAppDetailsActivity(app.component, app.user, null, null)
+        }
     }
 
     fun uninstall(context: Context, app: AppInfo) {

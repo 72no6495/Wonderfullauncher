@@ -279,7 +279,15 @@ class CylinderService : Service() {
     private fun entryFor(item: CylinderItem): CylinderEntry? {
         item.action?.let { return CylinderEntry(item, it.label, it.short) }
         val key = item.app ?: return null
+        val data = store.data.value
+        // 名前を変えていればその名前
+        val custom = data.iconOverrides[key]?.label?.takeIf { it.isNotBlank() }
+        shortcutFor(key)?.let { sc ->
+            val name = custom ?: sc.label
+            return CylinderEntry(item, name, name.take(2), iconCache[key])
+        }
         val info = resolve(key) ?: return null
+        if (custom != null) return CylinderEntry(item, custom, custom.take(2), iconCache[key])
         return CylinderEntry(item, info.label?.toString().orEmpty(), info.label?.toString()?.take(2).orEmpty(), iconCache[key])
     }
 
@@ -293,7 +301,12 @@ class CylinderService : Service() {
             val loaded = withContext(Dispatchers.Default) {
                 need.mapNotNull { e ->
                     val key = e.item.app ?: return@mapNotNull null
-                    val d = runCatching { resolve(key)?.getBadgedIcon(density) }.getOrNull() ?: return@mapNotNull null
+                    val sc = shortcutFor(key)
+                    val d = if (sc != null) {
+                        val f = java.io.File(com.wonderful.launcher.data.AppRepository.shortcutIconDir(this@CylinderService), sc.icon)
+                        android.graphics.BitmapFactory.decodeFile(f.absolutePath)
+                            ?.let { android.graphics.drawable.BitmapDrawable(resources, it) } ?: return@mapNotNull null
+                    } else runCatching { resolve(key)?.getBadgedIcon(density) }.getOrNull() ?: return@mapNotNull null
                     val bmp = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
                     d.setBounds(0, 0, size, size)
                     d.draw(Canvas(bmp))
@@ -306,6 +319,9 @@ class CylinderService : Service() {
             view.invalidate()
         }
     }
+
+    private fun shortcutFor(key: String) =
+        if (key.startsWith(com.wonderful.launcher.data.SHORTCUT_PREFIX)) store.data.value.pinnedShortcuts.firstOrNull { it.key == key } else null
 
     private fun resolve(key: String): LauncherActivityInfo? = runCatching {
         val la = getSystemService(LauncherApps::class.java)
@@ -322,6 +338,14 @@ class CylinderService : Service() {
     private fun run(item: CylinderItem) {
         val key = item.app
         if (key != null) {
+            shortcutFor(key)?.let { sc ->
+                val user = if (sc.userSerial >= 0) getSystemService(UserManager::class.java).getUserForSerialNumber(sc.userSerial) else Process.myUserHandle()
+                if (user != null) runCatching {
+                    getSystemService(LauncherApps::class.java).startShortcut(sc.pkg, sc.shortcutId, null, null, user)
+                    store.update { AppOrder.recordLaunch(it, key, System.currentTimeMillis(), java.time.LocalDate.now().toEpochDay()) }
+                }
+                return
+            }
             val info = resolve(key) ?: return
             val ok = runCatching {
                 getSystemService(LauncherApps::class.java).startMainActivity(info.componentName, info.user, null, null)

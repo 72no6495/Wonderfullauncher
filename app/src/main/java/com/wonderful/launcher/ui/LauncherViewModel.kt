@@ -14,6 +14,10 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.wonderful.launcher.data.AppInfo
 import com.wonderful.launcher.data.AppOrder
+import com.wonderful.launcher.data.IconOverride
+import com.wonderful.launcher.data.IconSettings
+import com.wonderful.launcher.ui.theme.paletteOf
+import androidx.compose.ui.graphics.toArgb
 import com.wonderful.launcher.data.CylinderItem
 import com.wonderful.launcher.data.MAX_CYLINDER_ITEMS
 import com.wonderful.launcher.data.AppRepository
@@ -125,9 +129,19 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
     }.distinctUntilChanged().stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
 
     init {
-        // アイコン形状が変わったら描き直す
-        data.map { it.settings.iconShape }.distinctUntilChanged()
-            .onEach { repo.setShape(it) }
+        // ピン留めショートカット（Web サイトなど）も一覧に入れる
+        data.map { it.pinnedShortcuts }.distinctUntilChanged()
+            .onEach { repo.setShortcuts(it) }
+            .launchIn(viewModelScope)
+        // アイコンの形・パック・色・アプリごとの変更が変わったら描き直す
+        data.map {
+            val s = it.settings
+            IconSettings(
+                shape = s.iconShape, pack = s.iconPack, packFallback = s.iconPackFallback, style = s.iconStyle,
+                tint = paletteOf(s.palette).cyan.toArgb(), overrides = it.iconOverrides,
+            )
+        }.distinctUntilChanged()
+            .onEach { repo.configure(it) }
             .launchIn(viewModelScope)
 
         // 初回起動時はスフィアとドックに初期アプリを入れる
@@ -490,6 +504,67 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
 
     fun moveCylinderItem(index: Int, delta: Int) = store.update { d ->
         d.copy(cylinderItems = AppOrder.move(d.cylinderItems, index, (index + delta).coerceIn(0, d.cylinderItems.lastIndex)))
+    }
+
+    // ── アイコン・名前の変更 ──
+
+    /** アプリ 1 つの見た目を変える（null で元に戻す）。前に選んだ画像は片付ける */
+    fun setIconOverride(key: String, ov: IconOverride?) {
+        val old = data.value.iconOverrides[key]
+        store.update { d ->
+            val clean = ov?.takeIf { it.hasIcon || !it.label.isNullOrBlank() }
+            d.copy(iconOverrides = if (clean == null) d.iconOverrides - key else d.iconOverrides + (key to clean))
+        }
+        if (old?.image != null && old.image != ov?.image) {
+            runCatching { java.io.File(AppRepository.customIconDir(ctx), old.image).delete() }
+        }
+    }
+
+    /** ギャラリーの画像をアイコンにする（正方形に切り抜いて保存） */
+    fun setIconImage(key: String, uri: Uri) {
+        viewModelScope.launch {
+            val name = withContext(Dispatchers.IO) {
+                runCatching {
+                    val src = ctx.contentResolver.openInputStream(uri)?.use { android.graphics.BitmapFactory.decodeStream(it) }
+                        ?: return@runCatching null
+                    val side = minOf(src.width, src.height)
+                    val crop = android.graphics.Bitmap.createBitmap(src, (src.width - side) / 2, (src.height - side) / 2, side, side)
+                    val scaled = android.graphics.Bitmap.createScaledBitmap(crop, 256, 256, true)
+                    val file = "${UUID.randomUUID()}.png"
+                    java.io.File(AppRepository.customIconDir(ctx), file).outputStream().use {
+                        scaled.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it)
+                    }
+                    file
+                }.getOrNull()
+            }
+            if (name == null) {
+                android.widget.Toast.makeText(ctx, "画像を読み込めませんでした", android.widget.Toast.LENGTH_SHORT).show()
+                return@launch
+            }
+            val label = data.value.iconOverrides[key]?.label
+            setIconOverride(key, IconOverride(image = name, label = label))
+        }
+    }
+
+    // ── ピン留めショートカット ──
+
+    /** ショートカットを消す（OS のピン留めも外す） */
+    fun removeShortcut(key: String) {
+        val sc = data.value.pinnedShortcuts.firstOrNull { it.key == key } ?: return
+        store.update { d ->
+            d.copy(
+                pinnedShortcuts = d.pinnedShortcuts.filter { it.key != key },
+                sphereApps = d.sphereApps - key,
+                dockApps = d.dockApps - key,
+                folders = d.folders.map { f -> f.copy(apps = f.apps - key) },
+                iconOverrides = d.iconOverrides - key,
+            )
+        }
+        runCatching { java.io.File(AppRepository.shortcutIconDir(ctx), sc.icon).delete() }
+        // 同じアプリの残りのショートカットだけをピン留めし直す
+        val user = if (sc.userSerial >= 0) ctx.getSystemService(android.os.UserManager::class.java).getUserForSerialNumber(sc.userSerial) else android.os.Process.myUserHandle()
+        val rest = data.value.pinnedShortcuts.filter { it.pkg == sc.pkg && it.userSerial == sc.userSerial }.map { it.shortcutId }
+        if (user != null) runCatching { ctx.getSystemService(android.content.pm.LauncherApps::class.java).pinShortcuts(sc.pkg, rest, user) }
     }
 
     // ── 非表示 ──

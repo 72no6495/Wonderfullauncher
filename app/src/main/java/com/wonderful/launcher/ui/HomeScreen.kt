@@ -103,6 +103,12 @@ import com.wonderful.launcher.ui.theme.LocalPalette
 import com.wonderful.launcher.ui.theme.RetroTheme
 import com.wonderful.launcher.ui.wallpaper.CrtOverlay
 import com.wonderful.launcher.ui.wallpaper.WallpaperLayer
+import com.wonderful.launcher.ui.panels.IconEditor
+import com.wonderful.launcher.ui.components.rememberBatteryState
+import com.wonderful.launcher.ui.components.XpTaskbar
+import com.wonderful.launcher.ui.components.XpMenuAction
+import com.wonderful.launcher.data.DockStyle
+import com.wonderful.launcher.data.SpecialPermission
 import com.wonderful.launcher.ui.wallpaper.rememberMirrorCapture
 import kotlin.math.min
 import kotlin.random.Random
@@ -120,8 +126,11 @@ fun HomeScreen(vm: LauncherViewModel, onAddSystemWidget: AddSystemWidget) {
     val menuApp by vm.menuApp.collectAsStateWithLifecycle()
     val recent by vm.recent.collectAsStateWithLifecycle()
     val badges by vm.badges.collectAsStateWithLifecycle()
+    // 電池が少なくて充電していない時は、自動で軽量モード（設定で OFF にできる）
+    val battery by rememberBatteryState()
+    val lowBattery = data.settings.batterySaver && !battery.charging && battery.level < data.settings.batterySaverLevel
     // 描画には軽量モードを反映した設定を使う（保存されている設定はそのまま）
-    val s = data.settings.effective()
+    val s = data.settings.effective(lowBattery)
     val context = LocalContext.current
 
     // しばらく触らなかったら動く壁紙と自動回転を止める（軽量化）
@@ -148,6 +157,8 @@ fun HomeScreen(vm: LauncherViewModel, onAddSystemWidget: AddSystemWidget) {
 
         // ジェスチャーで出しているウィジェット / ウィジェットを選んでいる置き場所
         var popupSlot by remember { mutableStateOf<GestureSlot?>(null) }
+        // 見た目を変えているアプリ
+        var lookKey by remember { mutableStateOf<String?>(null) }
         var chooserTarget by remember { mutableStateOf<WidgetTarget?>(null) }
 
         fun runGesture(slot: GestureSlot) {
@@ -352,7 +363,36 @@ fun HomeScreen(vm: LauncherViewModel, onAddSystemWidget: AddSystemWidget) {
                         },
                     contentAlignment = Alignment.BottomCenter,
                 ) {
-                    if (s.showDock && dockApps.isNotEmpty()) {
+                    if (s.showDock && s.dockStyle == DockStyle.XP) {
+                        // Windows XP 風のタスクバー
+                        val frequent = remember(apps, data.launchCounts, data.hiddenApps) {
+                            apps.filter { it.key !in data.hiddenApps && (data.launchCounts[it.key] ?: 0) > 0 }
+                                .sortedByDescending { data.launchCounts[it.key] ?: 0 }.take(8)
+                                .ifEmpty { sphereApps.take(8) }
+                        }
+                        val notifAccess = remember(panel) { SpecialPermission.NOTIFICATIONS.isGranted(context) }
+                        XpTaskbar(
+                            s, dockApps, frequent, apps.filter { it.key !in data.hiddenApps }, icons,
+                            notificationCount = if (notifAccess) badges.values.sum() else null,
+                            battery = battery,
+                            onLaunch = { vm.launch(it) },
+                            onLongPress = { vm.showMenu(it) },
+                            onMenuAction = { a ->
+                                when (a) {
+                                    XpMenuAction.SEARCH -> vm.openPanel(Panel.SEARCH)
+                                    XpMenuAction.RECENT -> vm.openPanel(Panel.RECENT)
+                                    XpMenuAction.FOLDERS -> vm.openPanel(Panel.FOLDERS)
+                                    XpMenuAction.WIDGETS -> vm.openPanel(Panel.WIDGETS)
+                                    XpMenuAction.LAUNCHER_SETTINGS -> vm.openPanel(Panel.SETTINGS)
+                                    XpMenuAction.ANDROID_SETTINGS -> SystemActions.safeStart(
+                                        context, android.content.Intent(android.provider.Settings.ACTION_SETTINGS).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK),
+                                    )
+                                    XpMenuAction.LOCK -> SystemActions.lockScreen(context)
+                                    XpMenuAction.POWER -> SystemActions.globalAction(context, AccessibilityService.GLOBAL_ACTION_POWER_DIALOG)
+                                }
+                            },
+                        )
+                    } else if (s.showDock && dockApps.isNotEmpty()) {
                         Dock(
                             dockApps, icons, badges,
                             onLaunch = { vm.launch(it) }, onLongPress = { vm.showMenu(it) },
@@ -501,8 +541,21 @@ fun HomeScreen(vm: LauncherViewModel, onAddSystemWidget: AddSystemWidget) {
                         app, icons[app.key], data, vm,
                         onDismiss = { vm.showMenu(null) },
                         modifier = Modifier.padding(24.dp).widthIn(max = 420.dp).systemBarsPadding(),
+                        onEditLook = { lookKey = it.key },
                     )
                 }
+            }
+
+            // ── アイコン・名前の変更 ──
+            val lookApp = lookKey?.let { k -> apps.firstOrNull { it.key == k } }
+            if (lookApp != null) {
+                androidx.activity.compose.BackHandler { lookKey = null }
+                Box(Modifier.fillMaxSize()) { Scrim { lookKey = null } }
+                IconEditor(
+                    lookApp, icons[lookApp.key], data, vm,
+                    onClose = { lookKey = null },
+                    modifier = Modifier.align(Alignment.Center).padding(16.dp).widthIn(max = 460.dp).systemBarsPadding(),
+                )
             }
 
             ScreenEffects(s, p, paused = idle)
