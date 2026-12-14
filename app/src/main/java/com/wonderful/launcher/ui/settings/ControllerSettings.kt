@@ -51,10 +51,10 @@ fun ControllerSettings(
     val context = LocalContext.current
     val c = data.settings.controller
     var devices by remember { mutableStateOf(ControllerHub.connected()) }
-    var a11y by remember { mutableStateOf(SpecialPermission.ACCESSIBILITY.isGranted(context)) }
+    var a11y by remember { mutableStateOf(SpecialPermission.CONTROLLER_ACCESSIBILITY.isGranted(context)) }
     LifecycleResumeEffect(Unit) {
         devices = ControllerHub.connected()
-        a11y = SpecialPermission.ACCESSIBILITY.isGranted(context)
+        a11y = SpecialPermission.CONTROLLER_ACCESSIBILITY.isGranted(context)
         onPauseOrDispose { }
     }
 
@@ -117,12 +117,12 @@ fun ControllerSettings(
     if (c.commands) {
         if (!a11y) {
             RetroLabel(
-                "いまはランチャーを開いている時だけ使えます。ほかのアプリを使っている時も使うには「ユーザー補助」を ON にしてください",
+                "いまはランチャーを開いている時だけ使えます。ほかのアプリを使っている時も使うには、ユーザー補助の「wonderful launcher コントローラー」を ON にしてください（キー入力を受け取るので、PayPay など一部のアプリが嫌がることがあります。その時は OFF に）",
                 size = 12.sp, color = p.yellow, maxLines = 4,
             )
-            RetroButton("ユーザー補助を開く", { SpecialPermission.ACCESSIBILITY.request(context) }, Modifier.fillMaxWidth(), color = p.yellow, filled = true)
+            RetroButton("ユーザー補助を開く", { SpecialPermission.CONTROLLER_ACCESSIBILITY.request(context) }, Modifier.fillMaxWidth(), color = p.yellow, filled = true)
         } else {
-            RetroLabel("ユーザー補助が ON なので、どのアプリを使っている時でも使えます ✓", size = 12.sp, color = p.mint, maxLines = 2)
+            RetroLabel("ユーザー補助（コントローラー）が ON なので、どのアプリを使っている時でも使えます ✓", size = 12.sp, color = p.mint, maxLines = 2)
         }
         Spacer(Modifier.height(6.dp))
         Row(verticalAlignment = Alignment.CenterVertically) {

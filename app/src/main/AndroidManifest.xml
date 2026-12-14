@@ -19,6 +19,10 @@
     <uses-feature android:name="android.hardware.camera" android:required="false" />
     <!-- シリンダーメニュー（ユーザーが ON にして「他のアプリに重ねて表示」を許可した場合のみ） -->
     <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
+    <!-- PayPay などのために OFF にしたユーザー補助を、ホームに戻った時に自動で ON に戻す（パソコンから adb で許可した場合のみ） -->
+    <uses-permission
+        android:name="android.permission.WRITE_SECURE_SETTINGS"
+        tools:ignore="ProtectedPermissions" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
 
@@ -121,6 +125,20 @@
             <property
                 android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
                 android:value="Edge-swipe launcher menu drawn over other apps" />
+        </service>
+
+        <!-- コントローラーのボタン・コマンド用（キー入力を受け取るので、ジェスチャー用とは分けてある。使う人だけ ON にする） -->
+        <service
+            android:name=".system.ControllerAccessibilityService"
+            android:exported="false"
+            android:label="@string/accessibility_controller_label"
+            android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE">
+            <intent-filter>
+                <action android:name="android.accessibilityservice.AccessibilityService" />
+            </intent-filter>
+            <meta-data
+                android:name="android.accessibilityservice"
+                android:resource="@xml/accessibility_controller" />
         </service>
 
         <!-- 通知バッジ用（ユーザーが許可した場合のみ動作） -->

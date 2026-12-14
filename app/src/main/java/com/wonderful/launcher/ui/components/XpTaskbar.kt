@@ -62,6 +62,10 @@ import com.wonderful.launcher.data.LauncherSettings
 import com.wonderful.launcher.data.TrayItem
 import com.wonderful.launcher.data.DockPosition
 import com.wonderful.launcher.data.XpTheme
+import com.wonderful.launcher.data.StartShape
+import com.wonderful.launcher.data.XpMenuItem
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.unit.Dp
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.lerp
@@ -137,13 +141,20 @@ fun XpTaskbar(
     onLongPress: (AppInfo) -> Unit,
     onMenuAction: (XpMenuAction) -> Unit,
     modifier: Modifier = Modifier,
+    /** タスクバーの下をこの高さだけタスクバーの色で塗る（ナビゲーションバーの隙間を埋める） */
+    fillBelow: Dp = 0.dp,
 ) {
     var menuOpen by remember { mutableStateOf(false) }
     val barHeight = s.xpBarHeightDp.dp
     val colors = remember(s.xpTheme, s.dockColor) { xpColors(s.xpTheme, s.dockColor) }
     val top = s.dockPosition == DockPosition.TOP
     CompositionLocalProvider(LocalXp provides colors) {
-    Box(modifier.fillMaxWidth()) {
+    Box(
+        modifier.fillMaxWidth().drawBehind {
+            val h = fillBelow.toPx()
+            if (h > 0f) drawRect(colors.barBottom, Offset(0f, size.height - 1f), Size(size.width, h + 1f))
+        },
+    ) {
         Row(
             Modifier
                 .fillMaxWidth()
@@ -151,7 +162,7 @@ fun XpTaskbar(
                 .background(Brush.verticalGradient(0f to colors.barTop, 0.12f to colors.barMid, 0.85f to colors.barMid, 1f to colors.barBottom)),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            StartButton(s.xpStartLabel, s.xpStartAppIcon, s.xpStartScale, menuOpen) { menuOpen = !menuOpen }
+            StartButton(s, barHeight, menuOpen) { menuOpen = !menuOpen }
             // クイック起動（ピン留めしたアプリ）
             Row(
                 Modifier.weight(1f).padding(horizontal = 6.dp).horizontalScroll(rememberScrollState()),
@@ -180,7 +191,7 @@ fun XpTaskbar(
                 properties = PopupProperties(focusable = true),
             ) {
                 StartMenu(
-                    s, frequent, allApps, icons,
+                    s, pinned, frequent, allApps, icons,
                     onLaunch = { menuOpen = false; onLaunch(it) },
                     onLongPress = { menuOpen = false; onLongPress(it) },
                     onAction = { menuOpen = false; onMenuAction(it) },
@@ -192,30 +203,65 @@ fun XpTaskbar(
 }
 
 @Composable
-private fun StartButton(label: String, appIcon: Boolean, scale: Float, pressed: Boolean, onClick: () -> Unit) {
-    val shape = RoundedCornerShape(topEnd = 14.dp, bottomEnd = 14.dp)
+private fun StartButton(s: LauncherSettings, barHeight: Dp, pressed: Boolean, onClick: () -> Unit) {
+    val scale = s.xpStartScale
+    // 色：初期値は XP の緑。好きな色なら、その色から明るい・暗い色を作る
+    val base = if (s.xpStartColor == 0L) StartMid else Color(s.xpStartColor).copy(alpha = 1f)
+    val top = if (s.xpStartColor == 0L) StartTop else lerp(base, Color.White, 0.3f)
+    val bottom = if (s.xpStartColor == 0L) StartBottom else lerp(base, Color.Black, 0.3f)
+    val ink = if (base.luminance() > 0.6f) Color(0xFF15151F) else Color.White
+    val fill = if (pressed) Brush.verticalGradient(listOf(bottom, base, bottom))
+    else Brush.verticalGradient(0f to top, 0.15f to base, 1f to bottom)
+    val icon: @Composable () -> Unit = {
+        if (s.xpStartAppIcon) AppLogo(Modifier.size(26.dp * scale)) else WindowsFlag(Modifier.size(22.dp * scale))
+    }
+    if (s.xpStartShape == StartShape.ORB) {
+        // 丸ボタン：文字は出さず、光沢のある丸に絵だけ
+        val d = (barHeight - 4.dp) * scale.coerceAtMost(1f)
+        Box(
+            Modifier
+                .padding(horizontal = 6.dp)
+                .size(d)
+                .clip(CircleShape)
+                .background(Brush.radialGradient(listOf(top, base, bottom)))
+                .border(1.5.dp, Color.White.copy(alpha = 0.6f), CircleShape)
+                .clickable(onClick = onClick),
+            contentAlignment = Alignment.Center,
+        ) {
+            icon()
+            // 上半分のツヤ
+            Box(Modifier.matchParentSize().drawBehind {
+                drawOval(Color.White.copy(alpha = 0.22f), Offset(size.width * 0.12f, size.height * 0.04f), Size(size.width * 0.76f, size.height * 0.46f))
+            })
+        }
+        return
+    }
+    val shape = when (s.xpStartShape) {
+        StartShape.PILL -> RoundedCornerShape(50)
+        StartShape.SQUARE -> RoundedCornerShape(3.dp)
+        else -> RoundedCornerShape(topEnd = 14.dp, bottomEnd = 14.dp)
+    }
+    val outer = if (s.xpStartShape == StartShape.XP) Modifier.fillMaxHeight() else Modifier.fillMaxHeight().padding(horizontal = 4.dp, vertical = 5.dp)
     Row(
-        Modifier
-            .fillMaxHeight()
+        outer
             .clip(shape)
-            .background(
-                if (pressed) Brush.verticalGradient(listOf(StartBottom, StartMid, StartBottom))
-                else Brush.verticalGradient(0f to StartTop, 0.15f to StartMid, 1f to StartBottom),
-            )
+            .background(fill)
             .clickable(onClick = onClick)
             .padding(start = 10.dp * scale, end = 18.dp * scale),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        if (appIcon) AppLogo(Modifier.size(26.dp * scale)) else WindowsFlag(Modifier.size(22.dp * scale))
-        Spacer(Modifier.width(6.dp))
-        Text(
-            label,
-            style = TextStyle(
-                color = Color.White, fontSize = 18.sp * scale, fontWeight = FontWeight.Bold, fontStyle = FontStyle.Italic,
-                shadow = Shadow(Color(0xAA000000), Offset(1.5f, 1.5f), 2f),
-            ),
-            maxLines = 1,
-        )
+        icon()
+        if (s.xpStartLabel.isNotEmpty()) {
+            Spacer(Modifier.width(6.dp))
+            Text(
+                s.xpStartLabel,
+                style = TextStyle(
+                    color = ink, fontSize = 18.sp * scale, fontWeight = FontWeight.Bold, fontStyle = FontStyle.Italic,
+                    shadow = Shadow(if (ink == Color.White) Color(0xAA000000) else Color(0x55FFFFFF), Offset(1.5f, 1.5f), 2f),
+                ),
+                maxLines = 1,
+            )
+        }
     }
 }
 
@@ -313,6 +359,7 @@ private fun BatteryGlyph(b: BatteryState, ink: Color, modifier: Modifier) {
 @Composable
 private fun StartMenu(
     s: LauncherSettings,
+    pinned: List<AppInfo>,
     frequent: List<AppInfo>,
     allApps: List<AppInfo>,
     icons: Map<String, ImageBitmap>,
@@ -333,11 +380,13 @@ private fun StartMenu(
                 .background(Color.White),
         ) {
             // 上：ユーザー名
-            Row(
+            if (s.xpMenuShowUser) Row(
                 Modifier.fillMaxWidth().background(Brush.verticalGradient(listOf(xp.menuTop, xp.menuBottom))).padding(10.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Box(
+                if (s.xpMenuUserAppIcon) {
+                    Box(Modifier.size(40.dp).clip(RoundedCornerShape(5.dp)).background(Color.White).padding(2.dp)) { AppLogo(Modifier.matchParentSize()) }
+                } else Box(
                     Modifier.size(40.dp).clip(RoundedCornerShape(5.dp)).background(Color.White).padding(2.dp)
                         .clip(RoundedCornerShape(4.dp)).background(Brush.linearGradient(listOf(Color(0xFFFFB347), Color(0xFFE0457B)))),
                 )
@@ -348,14 +397,20 @@ private fun StartMenu(
                     maxLines = 1, overflow = TextOverflow.Ellipsis,
                 )
             }
-            Box(Modifier.fillMaxWidth().height(2.dp).background(Brush.horizontalGradient(listOf(Color.Transparent, Color(0xFFF7A43B), Color.Transparent))))
+            if (s.xpMenuShowUser) Box(Modifier.fillMaxWidth().height(2.dp).background(Brush.horizontalGradient(listOf(Color.Transparent, Color(0xFFF7A43B), Color.Transparent))))
             // 高さは固定（中のリストの長さで変わらないように）
-            Row(Modifier.fillMaxWidth().height(380.dp)) {
-                // 左：よく使うアプリ / すべてのプログラム
+            Row(Modifier.fillMaxWidth().height(s.xpMenuHeightDp.dp)) {
+                // 左：ピン留め・よく使うアプリ / すべてのプログラム
                 Column(Modifier.weight(1.1f).fillMaxHeight().background(Color.White)) {
                     if (!all) {
+                        val pin = if (s.xpMenuShowPinned) pinned else emptyList()
+                        val freq = if (s.xpMenuShowFrequent) frequent.filter { f -> pin.none { it.key == f.key } } else emptyList()
                         LazyColumn(Modifier.weight(1f)) {
-                            items(frequent, key = { it.key }) { app -> MenuApp(app, icons[app.key], onLaunch, onLongPress) }
+                            items(pin, key = { "pin/" + it.key }) { app -> MenuApp(app, icons[app.key], onLaunch, onLongPress, bold = true) }
+                            if (pin.isNotEmpty() && freq.isNotEmpty()) item(key = "sep") {
+                                Box(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp).height(1.dp).background(Color(0xFFD6D3CE)))
+                            }
+                            items(freq, key = { it.key }) { app -> MenuApp(app, icons[app.key], onLaunch, onLongPress) }
                         }
                         Box(Modifier.fillMaxWidth().padding(horizontal = 8.dp).height(1.dp).background(Color(0xFFD6D3CE)))
                         MenuLink("すべてのプログラム ▶", bold = true) { all = true }
@@ -366,21 +421,29 @@ private fun StartMenu(
                         }
                     }
                 }
-                // 右：ランチャーの機能
-                Column(
+                // 右：ランチャーの機能（設定で選んだものを、選んだ順に）
+                if (s.xpMenuItems.isNotEmpty()) Column(
                     Modifier.weight(1f).fillMaxHeight().background(xp.menuRight).border(width = 1.dp, color = xp.menuBorder.copy(alpha = 0.35f)).padding(vertical = 4.dp),
                 ) {
-                    MenuLink("検索", bold = true) { onAction(XpMenuAction.SEARCH) }
-                    MenuLink("最近使ったもの", bold = true) { onAction(XpMenuAction.RECENT) }
-                    MenuLink("フォルダ", bold = true) { onAction(XpMenuAction.FOLDERS) }
-                    MenuLink("ウィジェット", bold = true) { onAction(XpMenuAction.WIDGETS) }
-                    Box(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp).height(1.dp).background(Color(0xFF95BDEE)))
-                    MenuLink("ランチャーの設定") { onAction(XpMenuAction.LAUNCHER_SETTINGS) }
-                    MenuLink("コントロール パネル") { onAction(XpMenuAction.ANDROID_SETTINGS) }
+                    s.xpMenuItems.forEach { item ->
+                        val settingsLike = item == XpMenuItem.LAUNCHER_SETTINGS || item == XpMenuItem.ANDROID_SETTINGS
+                        MenuLink(item.label, bold = !settingsLike) {
+                            onAction(
+                                when (item) {
+                                    XpMenuItem.SEARCH -> XpMenuAction.SEARCH
+                                    XpMenuItem.RECENT -> XpMenuAction.RECENT
+                                    XpMenuItem.FOLDERS -> XpMenuAction.FOLDERS
+                                    XpMenuItem.WIDGETS -> XpMenuAction.WIDGETS
+                                    XpMenuItem.LAUNCHER_SETTINGS -> XpMenuAction.LAUNCHER_SETTINGS
+                                    XpMenuItem.ANDROID_SETTINGS -> XpMenuAction.ANDROID_SETTINGS
+                                },
+                            )
+                        }
+                    }
                 }
             }
             // 下：ロック・電源
-            Row(
+            if (s.xpMenuShowPower) Row(
                 Modifier.fillMaxWidth().background(Brush.verticalGradient(listOf(xp.menuBottom, xp.menuTop))).padding(8.dp),
                 horizontalArrangement = Arrangement.End,
                 verticalAlignment = Alignment.CenterVertically,
@@ -394,7 +457,7 @@ private fun StartMenu(
 }
 
 @Composable
-private fun MenuApp(app: AppInfo, icon: ImageBitmap?, onLaunch: (AppInfo) -> Unit, onLongPress: (AppInfo) -> Unit, small: Boolean = false) {
+private fun MenuApp(app: AppInfo, icon: ImageBitmap?, onLaunch: (AppInfo) -> Unit, onLongPress: (AppInfo) -> Unit, small: Boolean = false, bold: Boolean = false) {
     Row(
         Modifier.fillMaxWidth()
             .combinedClickable(onClick = { onLaunch(app) }, onLongClick = { onLongPress(app) })
@@ -404,7 +467,7 @@ private fun MenuApp(app: AppInfo, icon: ImageBitmap?, onLaunch: (AppInfo) -> Uni
         AppIcon(icon, app.label, if (small) 24.dp else 32.dp)
         Spacer(Modifier.width(8.dp))
         Text(
-            app.label, style = TextStyle(color = Color(0xFF222222), fontSize = if (small) 13.sp else 14.sp, fontWeight = if (small) FontWeight.Normal else FontWeight.Medium),
+            app.label, style = TextStyle(color = Color(0xFF222222), fontSize = if (small) 13.sp else 14.sp, fontWeight = if (bold) FontWeight.Bold else if (small) FontWeight.Normal else FontWeight.Medium),
             maxLines = 1, overflow = TextOverflow.Ellipsis,
         )
     }

@@ -73,4 +73,30 @@ class LookAndDockTest {
         assertEquals(0L, old.dockColor)
         assertEquals(XpTheme.BLUE, old.xpTheme)
     }
+
+    @Test
+    fun startButtonAndMenuDefaultsAndClamps() {
+        val old = LauncherSettings()
+        assertEquals(StartShape.XP, old.xpStartShape)
+        assertEquals(0L, old.xpStartColor)
+        assertEquals(XpMenuItem.entries.toList(), old.xpMenuItems)
+        assertFalse(old.dockFillBottom)
+        val d = BackupCodec.decode("""{"settings":{"xpMenuFrequentCount":99,"xpMenuHeightDp":5,"xpMenuItems":["FOLDERS","FOLDERS","SEARCH"],"xpStartShape":"ORB"}}""")
+        assertEquals(16, d.settings.xpMenuFrequentCount)
+        assertEquals(220f, d.settings.xpMenuHeightDp)
+        assertEquals(listOf(XpMenuItem.FOLDERS, XpMenuItem.SEARCH), d.settings.xpMenuItems)
+        assertEquals(StartShape.ORB, d.settings.xpStartShape)
+    }
+
+    @Test
+    fun payPayIsPausedByDefault() {
+        assertEquals(listOf(PAYPAY_PACKAGE), LauncherSettings().a11yPauseApps)
+        assertTrue(LauncherSettings().a11yAutoResume)
+        // 予備の仕組みなので最初は OFF
+        assertFalse(LauncherSettings().a11yPauseEnabled)
+        assertTrue(LauncherData().a11yPausedServices.isEmpty())
+        val d = BackupCodec.decode("""{"settings":{"a11yPauseApps":["a","a"," ",""]},"a11yPausedFor":"x"}""")
+        assertEquals(listOf("a"), d.settings.a11yPauseApps)
+        assertEquals("x", d.a11yPausedFor)
+    }
 }

@@ -98,7 +98,7 @@ class MainActivity : ComponentActivity() {
                 return true
             }
             // ユーザー補助で受け取っていない時は、ランチャーを開いている間だけここでコマンドを調べる
-            if (!LauncherAccessibilityService.filtering && ControllerHub.handleCommand(this, event)) return true
+            if (!com.wonderful.launcher.system.ControllerAccessibilityService.filtering && ControllerHub.handleCommand(this, event)) return true
             if (handleHomeNav(event)) return true
         }
         return super.dispatchKeyEvent(event)
@@ -181,6 +181,8 @@ class MainActivity : ComponentActivity() {
         atHome = true
         // 「他のアプリに重ねて表示」を許可して戻ってきた時などに合わせる
         CylinderService.sync(this)
+        // PayPay などのために OFF にしたユーザー補助を、できれば ON に戻す
+        com.wonderful.launcher.system.A11yGuard.onHome(this)
         // ※ アプリ一覧はインストール/削除の通知（LauncherApps.Callback）で更新されるので、
         //   ホームに戻るたびに全アプリを読み直す必要はない。最近の履歴もパネルを開いた時に読む。
     }

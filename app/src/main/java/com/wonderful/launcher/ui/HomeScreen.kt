@@ -54,10 +54,22 @@ import androidx.compose.animation.scaleOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.graphics.Color
+import androidx.compose.foundation.border
+import androidx.compose.foundation.background
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.unit.sp
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.imePadding
@@ -274,12 +286,15 @@ fun HomeScreen(vm: LauncherViewModel, onAddSystemWidget: AddSystemWidget) {
 
             // ドック（設定で画面の下か上に置く）
             val dock: @Composable (Modifier) -> Unit = { m ->
+                // 下にある時、ドックの下（端からの距離＋ナビゲーションバー）をドックの色で埋める
+                val navBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+                val fill = if (s.dockFillBottom && s.dockPosition == DockPosition.BOTTOM) s.dockMarginDp.dp + navBottom else 0.dp
                     if (s.showDock && s.dockStyle == DockStyle.XP) {
                         // Windows XP 風のタスクバー
-                        val frequent = remember(apps, data.launchCounts, data.hiddenApps) {
+                        val frequent = remember(apps, data.launchCounts, data.hiddenApps, s.xpMenuFrequentCount) {
                             apps.filter { it.key !in data.hiddenApps && (data.launchCounts[it.key] ?: 0) > 0 }
-                                .sortedByDescending { data.launchCounts[it.key] ?: 0 }.take(8)
-                                .ifEmpty { sphereApps.take(8) }
+                                .sortedByDescending { data.launchCounts[it.key] ?: 0 }.take(s.xpMenuFrequentCount)
+                                .ifEmpty { sphereApps.take(s.xpMenuFrequentCount) }
                         }
                         val notifAccess = remember(panel) { SpecialPermission.NOTIFICATIONS.isGranted(context) }
                         XpTaskbar(
@@ -287,6 +302,7 @@ fun HomeScreen(vm: LauncherViewModel, onAddSystemWidget: AddSystemWidget) {
                             notificationCount = if (notifAccess) badges.values.sum() else null,
                             battery = battery,
                             modifier = m,
+                            fillBelow = fill,
                             onLaunch = { vm.launch(it) },
                             onLongPress = { vm.showMenu(it) },
                             onMenuAction = { a ->
@@ -310,6 +326,7 @@ fun HomeScreen(vm: LauncherViewModel, onAddSystemWidget: AddSystemWidget) {
                             onLaunch = { vm.launch(it) }, onLongPress = { vm.showMenu(it) },
                             onReorder = { vm.setDockOrder(it) },
                             modifier = m,
+                            fillBelow = fill,
                         )
                     }
             }
@@ -569,6 +586,30 @@ fun HomeScreen(vm: LauncherViewModel, onAddSystemWidget: AddSystemWidget) {
                     onClose = { lookKey = null },
                     modifier = Modifier.align(Alignment.Center).padding(16.dp).widthIn(max = 460.dp).systemBarsPadding(),
                 )
+            }
+
+            // PayPay などのために OFF にしたユーザー補助を自動で戻せなかった時の案内
+            if (data.a11yPausedFor.isNotEmpty() && com.wonderful.launcher.system.A11yGuard.stillPaused(context)) {
+                val name = apps.firstOrNull { it.packageName == data.a11yPausedFor }?.label ?: data.a11yPausedFor
+                Row(
+                    Modifier
+                        .align(Alignment.TopCenter)
+                        .statusBarsPadding()
+                        .padding(top = 8.dp, start = 16.dp, end = 16.dp)
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(Color.Black.copy(alpha = 0.75f))
+                        .border(1.dp, p.yellow, RoundedCornerShape(12.dp))
+                        .padding(horizontal = 12.dp, vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    com.wonderful.launcher.ui.components.RetroLabel(
+                        "「$name」のためにユーザー補助を OFF にしています",
+                        size = 12.sp, color = p.yellow, maxLines = 2, modifier = Modifier.weight(1f, fill = false),
+                    )
+                    com.wonderful.launcher.ui.components.RetroButton("ON に戻す", { SpecialPermission.ACCESSIBILITY.request(context) }, color = p.mint, filled = true)
+                    com.wonderful.launcher.ui.components.RetroButton("✕", { com.wonderful.launcher.system.A11yGuard.forget(context) }, color = p.pink)
+                }
             }
 
             ScreenEffects(s, p, paused = idle)

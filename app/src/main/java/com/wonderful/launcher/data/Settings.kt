@@ -492,6 +492,24 @@ enum class XpTheme(val label: String) {
     CUSTOM("好きな色"),
 }
 
+/** スタートボタンの形 */
+enum class StartShape(val label: String) {
+    XP("XP（右だけ丸い）"),
+    PILL("まるい"),
+    SQUARE("四角"),
+    ORB("丸ボタン"),
+}
+
+/** スタートメニューの右側に並べるもの */
+enum class XpMenuItem(val label: String) {
+    SEARCH("検索"),
+    RECENT("最近使ったもの"),
+    FOLDERS("フォルダ"),
+    WIDGETS("ウィジェット"),
+    LAUNCHER_SETTINGS("ランチャーの設定"),
+    ANDROID_SETTINGS("コントロール パネル"),
+}
+
 /** XP風ドックの右側（通知領域）に並べるもの */
 enum class TrayItem(val label: String) {
     NOTIFICATIONS("通知の数"),
@@ -528,6 +546,9 @@ data class IconOverride(
 ) {
     val hasIcon: Boolean get() = image != null || text != null || (packPkg != null && drawable != null)
 }
+
+/** PayPay のパッケージ名（ユーザー補助が ON だと使えないアプリ） */
+const val PAYPAY_PACKAGE = "jp.ne.paypay.android.app"
 
 /** ショートカットのキーの先頭 */
 const val SHORTCUT_PREFIX = "shortcut:"
@@ -1029,6 +1050,20 @@ data class LauncherSettings(
     val xpBarHeightDp: Float = 46f,
     val xpIconSizeDp: Float = 28f,
     val xpStartScale: Float = 1f,
+    /** スタートボタンの色（0 なら XP の緑）と形 */
+    val xpStartColor: Long = 0L,
+    val xpStartShape: StartShape = StartShape.XP,
+    /** スタートメニュー：ピン留め（ドックのアプリ）・よく使うアプリとその数・ユーザー名の欄・右側の項目・ロック/電源・高さ */
+    val xpMenuShowPinned: Boolean = false,
+    val xpMenuShowFrequent: Boolean = true,
+    val xpMenuFrequentCount: Int = 8,
+    val xpMenuShowUser: Boolean = true,
+    val xpMenuUserAppIcon: Boolean = false,
+    val xpMenuItems: List<XpMenuItem> = XpMenuItem.entries.toList(),
+    val xpMenuShowPower: Boolean = true,
+    val xpMenuHeightDp: Float = 380f,
+    /** ドックが画面の下にある時、ドックの下（ナビゲーションバーの部分など）の隙間をドックの色で埋める */
+    val dockFillBottom: Boolean = false,
     val xpUserName: String = "ユーザー",
 
     // ── ジェスチャー ──
@@ -1095,6 +1130,17 @@ data class LauncherSettings(
     /** 電池が少なくなったら（充電していない時）自動で軽量モードにする */
     val batterySaver: Boolean = true,
     val batterySaverLevel: Int = 30,
+
+    // ── ユーザー補助を嫌がるアプリ ──
+    /**
+     * 下のアプリを開いている間だけユーザー補助を自動で OFF にする（予備の仕組み。初期値は OFF）。
+     * ON の間は、そのアプリの画面の切り替わりだけを受け取って、開いたことに気づく
+     */
+    val a11yPauseEnabled: Boolean = false,
+    /** 開いている間だけユーザー補助を自動で OFF にするアプリ（パッケージ名）。PayPay など */
+    val a11yPauseApps: List<String> = listOf(PAYPAY_PACKAGE),
+    /** ホーム画面に戻ったら自動で ON に戻す（「安全な設定の書き込み」の許可が必要） */
+    val a11yAutoResume: Boolean = true,
     /** 描画の最大フレームレート（0 = 制限なし＝画面の最大。144Hz の端末だと 144fps になり発熱する） */
     val fpsLimit: Int = 60,
     /** 何秒操作しないと動く壁紙と自動回転を止めるか（0 = 止めない） */
@@ -1163,6 +1209,10 @@ data class LauncherData(
     val pinnedShortcuts: List<PinnedShortcut> = emptyList(),
     /** コントローラーのボタン・コマンド */
     val padBindings: List<PadBinding> = emptyList(),
+    /** ユーザー補助を一時的に OFF にした原因のアプリ（空なら OFF にしていない） */
+    val a11yPausedFor: String = "",
+    /** そのとき OFF にしたユーザー補助（"gesture" / "controller"） */
+    val a11yPausedServices: List<String> = emptyList(),
     /** アプリごとのアイコン・名前の変更（キー → 変更内容） */
     val iconOverrides: Map<String, IconOverride> = emptyMap(),
     /** シリンダーメニューに並べるもの（上から時計回り） */
