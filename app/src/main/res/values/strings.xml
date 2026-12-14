@@ -1,6 +1,8 @@
 <resources>
     <string name="app_name">wonderful launcher</string>
     <string name="accessibility_label">wonderful launcher ジェスチャー</string>
-    <string name="accessibility_description">ホーム画面のジェスチャーから、画面ロック・スクリーンショット・電源メニュー・タスク一覧などを実行するために使います。コントローラーのコマンドを ON にした時だけ、どのアプリを使っている時でもコントローラーのボタン入力を受け取り、登録したボタン・コマンドでアプリなどを開きます（押したボタンの種類だけを見て、入力した文字は保存しません）。画面の内容を読み取ることはありません。</string>
+    <string name="accessibility_description">ホーム画面のジェスチャーから、画面ロック・スクリーンショット・電源メニュー・タスク一覧などを実行するために使います。画面の内容もキー入力も読み取りません。</string>
+    <string name="accessibility_controller_label">wonderful launcher コントローラー</string>
+    <string name="accessibility_controller_description">ほかのアプリを使っている時も、Bluetooth コントローラーのボタン・コマンドでアプリやショートカットを開くために使います。外付けのコントローラーのボタンの種類だけを見て、入力した文字は保存しません。画面の内容は読み取りません。コントローラーを使わない時は OFF のままにしてください。</string>
     <string name="badge_service_label">wonderful launcher 通知バッジ</string>
 </resources>

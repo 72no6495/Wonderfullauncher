@@ -53,10 +53,16 @@ fun A11yPauseSettings(
 
     SectionHeader("ユーザー補助を嫌がるアプリ")
     RetroLabel(
-        "PayPay など、ユーザー補助が ON になっているだけで使えないアプリがあります（ユーザー補助は「このアプリには効かない」と分けられません）。" +
-            "ここに入れたアプリを開く時だけ、このランチャーのユーザー補助を自動で OFF にします。",
-        size = 11.sp, color = p.text.copy(alpha = 0.65f), maxLines = 6,
+        "PayPay など、キー入力を受け取れるユーザー補助が ON だと使えないアプリがあります。" +
+            "このランチャーのユーザー補助は 2 つに分けてあり、ジェスチャー用は画面もキー入力も見ないので、ふつうはそのままで使えます。" +
+            "「コントローラー」の方は、そういうアプリを使う時は OFF にしてください。",
+        size = 11.sp, color = p.text.copy(alpha = 0.65f), maxLines = 8,
     )
+    SwitchSetting(
+        "それでも使えないアプリを開く時だけ、自動で OFF にする（予備）", s.a11yPauseEnabled,
+        "ON の間は、下のアプリが開いたことに気づくため、そのアプリの画面の切り替わりだけを受け取ります。これ自体を嫌がるアプリもあるので、困った時だけ ON に",
+    ) { v -> update { it.copy(a11yPauseEnabled = v) } }
+    if (!s.a11yPauseEnabled) return
     val byPkg = remember(apps) { apps.filter { it.shortcutId == null && !it.isWorkProfile }.associateBy { it.packageName } }
     s.a11yPauseApps.forEach { pkg ->
         val app = byPkg[pkg]

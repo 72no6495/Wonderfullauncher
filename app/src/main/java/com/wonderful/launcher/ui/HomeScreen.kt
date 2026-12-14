@@ -589,7 +589,7 @@ fun HomeScreen(vm: LauncherViewModel, onAddSystemWidget: AddSystemWidget) {
             }
 
             // PayPay などのために OFF にしたユーザー補助を自動で戻せなかった時の案内
-            if (data.a11yPausedFor.isNotEmpty() && !com.wonderful.launcher.system.LauncherAccessibilityService.isRunning) {
+            if (data.a11yPausedFor.isNotEmpty() && com.wonderful.launcher.system.A11yGuard.stillPaused(context)) {
                 val name = apps.firstOrNull { it.packageName == data.a11yPausedFor }?.label ?: data.a11yPausedFor
                 Row(
                     Modifier

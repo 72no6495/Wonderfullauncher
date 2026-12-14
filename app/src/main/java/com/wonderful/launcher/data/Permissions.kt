@@ -8,6 +8,7 @@ import android.os.Build
 import android.provider.Settings
 import androidx.core.app.NotificationManagerCompat
 import com.wonderful.launcher.system.BadgeListenerService
+import com.wonderful.launcher.system.ControllerAccessibilityService
 import com.wonderful.launcher.system.LauncherAccessibilityService
 
 /** 設定画面の「権限」タブに並べる特別な権限 */
@@ -22,7 +23,7 @@ enum class SpecialPermission(val title: String, val unlocks: String) {
     ),
     ACCESSIBILITY(
         "ユーザー補助（ジェスチャー）",
-        "ジェスチャーで画面ロック・スクリーンショット・電源メニュー・タスク一覧",
+        "ジェスチャーで画面ロック・スクリーンショット・電源メニュー・タスク一覧（画面の内容もキー入力も見ません）",
     ),
     USAGE(
         "使用状況へのアクセス",
@@ -31,6 +32,10 @@ enum class SpecialPermission(val title: String, val unlocks: String) {
     DND(
         "おやすみモードへのアクセス",
         "ジェスチャーでおやすみモードを切り替え",
+    ),
+    CONTROLLER_ACCESSIBILITY(
+        "ユーザー補助（コントローラー）",
+        "ほかのアプリを使っている時も、コントローラーのボタン・コマンドを使う（キー入力を受け取るので、PayPay など一部のアプリが嫌がることがあります。使う時だけ ON に）",
     ),
     OVERLAY(
         "他のアプリに重ねて表示",
@@ -41,7 +46,8 @@ enum class SpecialPermission(val title: String, val unlocks: String) {
     fun isGranted(context: Context): Boolean = when (this) {
         DEFAULT_HOME -> SystemActions.isDefaultHome(context)
         NOTIFICATIONS -> NotificationManagerCompat.getEnabledListenerPackages(context).contains(context.packageName)
-        ACCESSIBILITY -> LauncherAccessibilityService.isRunning || accessibilityEnabledInSettings(context)
+        ACCESSIBILITY -> LauncherAccessibilityService.isRunning || accessibilityEnabledInSettings(context, LauncherAccessibilityService::class.java)
+        CONTROLLER_ACCESSIBILITY -> ControllerAccessibilityService.isRunning || accessibilityEnabledInSettings(context, ControllerAccessibilityService::class.java)
         USAGE -> SystemActions.hasUsageAccess(context)
         DND -> context.getSystemService(NotificationManager::class.java).isNotificationPolicyAccessGranted
         OVERLAY -> Settings.canDrawOverlays(context)
@@ -57,7 +63,7 @@ enum class SpecialPermission(val title: String, val unlocks: String) {
                     ComponentName(context, BadgeListenerService::class.java).flattenToString(),
                 )
         } else Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)
-        ACCESSIBILITY -> Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)
+        ACCESSIBILITY, CONTROLLER_ACCESSIBILITY -> Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)
         USAGE -> Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS)
         DND -> Intent(Settings.ACTION_NOTIFICATION_POLICY_ACCESS_SETTINGS)
         OVERLAY -> Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, android.net.Uri.parse("package:" + context.packageName))
@@ -77,11 +83,11 @@ enum class SpecialPermission(val title: String, val unlocks: String) {
     }
 
     companion object {
-        private fun accessibilityEnabledInSettings(context: Context): Boolean {
+        private fun accessibilityEnabledInSettings(context: Context, cls: Class<*>): Boolean {
             val enabled = Settings.Secure.getString(
                 context.contentResolver, Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES,
             ) ?: return false
-            val me = ComponentName(context, LauncherAccessibilityService::class.java)
+            val me = ComponentName(context, cls)
             return enabled.split(':').any {
                 ComponentName.unflattenFromString(it) == me
             }

@@ -92,6 +92,9 @@ class LookAndDockTest {
     fun payPayIsPausedByDefault() {
         assertEquals(listOf(PAYPAY_PACKAGE), LauncherSettings().a11yPauseApps)
         assertTrue(LauncherSettings().a11yAutoResume)
+        // 予備の仕組みなので最初は OFF
+        assertFalse(LauncherSettings().a11yPauseEnabled)
+        assertTrue(LauncherData().a11yPausedServices.isEmpty())
         val d = BackupCodec.decode("""{"settings":{"a11yPauseApps":["a","a"," ",""]},"a11yPausedFor":"x"}""")
         assertEquals(listOf("a"), d.settings.a11yPauseApps)
         assertEquals("x", d.a11yPausedFor)

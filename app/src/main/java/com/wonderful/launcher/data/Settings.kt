@@ -1132,6 +1132,11 @@ data class LauncherSettings(
     val batterySaverLevel: Int = 30,
 
     // ── ユーザー補助を嫌がるアプリ ──
+    /**
+     * 下のアプリを開いている間だけユーザー補助を自動で OFF にする（予備の仕組み。初期値は OFF）。
+     * ON の間は、そのアプリの画面の切り替わりだけを受け取って、開いたことに気づく
+     */
+    val a11yPauseEnabled: Boolean = false,
     /** 開いている間だけユーザー補助を自動で OFF にするアプリ（パッケージ名）。PayPay など */
     val a11yPauseApps: List<String> = listOf(PAYPAY_PACKAGE),
     /** ホーム画面に戻ったら自動で ON に戻す（「安全な設定の書き込み」の許可が必要） */
@@ -1206,6 +1211,8 @@ data class LauncherData(
     val padBindings: List<PadBinding> = emptyList(),
     /** ユーザー補助を一時的に OFF にした原因のアプリ（空なら OFF にしていない） */
     val a11yPausedFor: String = "",
+    /** そのとき OFF にしたユーザー補助（"gesture" / "controller"） */
+    val a11yPausedServices: List<String> = emptyList(),
     /** アプリごとのアイコン・名前の変更（キー → 変更内容） */
     val iconOverrides: Map<String, IconOverride> = emptyMap(),
     /** シリンダーメニューに並べるもの（上から時計回り） */

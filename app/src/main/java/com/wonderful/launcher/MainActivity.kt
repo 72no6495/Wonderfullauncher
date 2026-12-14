@@ -98,7 +98,7 @@ class MainActivity : ComponentActivity() {
                 return true
             }
             // ユーザー補助で受け取っていない時は、ランチャーを開いている間だけここでコマンドを調べる
-            if (!LauncherAccessibilityService.filtering && ControllerHub.handleCommand(this, event)) return true
+            if (!com.wonderful.launcher.system.ControllerAccessibilityService.filtering && ControllerHub.handleCommand(this, event)) return true
             if (handleHomeNav(event)) return true
         }
         return super.dispatchKeyEvent(event)
