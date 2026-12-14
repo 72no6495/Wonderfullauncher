@@ -376,8 +376,11 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
     // ── 起動 ──
 
     fun launch(app: AppInfo, bounds: Rect? = null, opts: Bundle? = null) {
-        if (SystemActions.launch(ctx, app, bounds, opts)) {
-            store.update { d -> AppOrder.recordLaunch(d, app.key, System.currentTimeMillis(), today()) }
+        // PayPay など、ユーザー補助が ON だと使えないアプリは、先にユーザー補助を OFF にしてから開く
+        com.wonderful.launcher.system.A11yGuard.launch(ctx, app.packageName) {
+            if (SystemActions.launch(ctx, app, bounds, opts)) {
+                store.update { d -> AppOrder.recordLaunch(d, app.key, System.currentTimeMillis(), today()) }
+            }
         }
     }
 

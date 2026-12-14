@@ -19,6 +19,10 @@
     <uses-feature android:name="android.hardware.camera" android:required="false" />
     <!-- シリンダーメニュー（ユーザーが ON にして「他のアプリに重ねて表示」を許可した場合のみ） -->
     <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
+    <!-- PayPay などのために OFF にしたユーザー補助を、ホームに戻った時に自動で ON に戻す（パソコンから adb で許可した場合のみ） -->
+    <uses-permission
+        android:name="android.permission.WRITE_SECURE_SETTINGS"
+        tools:ignore="ProtectedPermissions" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
 

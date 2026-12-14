@@ -87,4 +87,13 @@ class LookAndDockTest {
         assertEquals(listOf(XpMenuItem.FOLDERS, XpMenuItem.SEARCH), d.settings.xpMenuItems)
         assertEquals(StartShape.ORB, d.settings.xpStartShape)
     }
+
+    @Test
+    fun payPayIsPausedByDefault() {
+        assertEquals(listOf(PAYPAY_PACKAGE), LauncherSettings().a11yPauseApps)
+        assertTrue(LauncherSettings().a11yAutoResume)
+        val d = BackupCodec.decode("""{"settings":{"a11yPauseApps":["a","a"," ",""]},"a11yPausedFor":"x"}""")
+        assertEquals(listOf("a"), d.settings.a11yPauseApps)
+        assertEquals("x", d.a11yPausedFor)
+    }
 }

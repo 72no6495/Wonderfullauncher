@@ -212,7 +212,10 @@ fun SettingsPanel(
                         }
                         Tab.CYLINDER -> CylinderSettings(data, apps, icons, vm, onAddApp = { cylinderPick = true })
                         Tab.CONTROLLER -> ControllerSettings(data, apps, vm, onPickApp = { cb -> padPick = cb })
-                        Tab.PERMISSIONS -> PermissionsTab(s, update)
+                        Tab.PERMISSIONS -> {
+                            PermissionsTab(s, update)
+                            A11yPauseSettings(s, update, apps, icons, onPickApp = { cb -> padPick = cb })
+                        }
                         Tab.SYSTEM -> SystemTab(s, update, vm)
                         Tab.BACKUP -> BackupTab(vm)
                         Tab.ABOUT -> AboutTab(data, apps)
@@ -298,7 +301,7 @@ fun SettingsPanel(
         exit = fadeOut(tween(150)) + scaleOut(targetScale = 0.9f),
     ) {
         AppChooser(
-            title = "ボタン・コマンドで起動するアプリ",
+            title = "アプリを選ぶ",
             apps = apps,
             icons = icons,
             onPick = { app -> padPick?.invoke(app.key); padPick = null },

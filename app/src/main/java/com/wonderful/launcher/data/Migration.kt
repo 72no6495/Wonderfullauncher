@@ -111,6 +111,7 @@ object Migration {
             folderColumns = s.folderColumns.coerceIn(3, 6),
             recentCount = s.recentCount.coerceIn(5, 40),
             batterySaverLevel = s.batterySaverLevel.coerceIn(5, 80),
+            a11yPauseApps = s.a11yPauseApps.filter { it.isNotBlank() }.distinct().take(32),
             xpTray = s.xpTray.distinct(),
             xpStartLabel = s.xpStartLabel.take(12),
             dockIconSizeDp = s.dockIconSizeDp.finiteIn(28f, 96f, 50f),

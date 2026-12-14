@@ -54,6 +54,15 @@ import androidx.compose.animation.scaleOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.graphics.Color
+import androidx.compose.foundation.border
+import androidx.compose.foundation.background
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.unit.sp
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
@@ -577,6 +586,30 @@ fun HomeScreen(vm: LauncherViewModel, onAddSystemWidget: AddSystemWidget) {
                     onClose = { lookKey = null },
                     modifier = Modifier.align(Alignment.Center).padding(16.dp).widthIn(max = 460.dp).systemBarsPadding(),
                 )
+            }
+
+            // PayPay などのために OFF にしたユーザー補助を自動で戻せなかった時の案内
+            if (data.a11yPausedFor.isNotEmpty() && !com.wonderful.launcher.system.LauncherAccessibilityService.isRunning) {
+                val name = apps.firstOrNull { it.packageName == data.a11yPausedFor }?.label ?: data.a11yPausedFor
+                Row(
+                    Modifier
+                        .align(Alignment.TopCenter)
+                        .statusBarsPadding()
+                        .padding(top = 8.dp, start = 16.dp, end = 16.dp)
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(Color.Black.copy(alpha = 0.75f))
+                        .border(1.dp, p.yellow, RoundedCornerShape(12.dp))
+                        .padding(horizontal = 12.dp, vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    com.wonderful.launcher.ui.components.RetroLabel(
+                        "「$name」のためにユーザー補助を OFF にしています",
+                        size = 12.sp, color = p.yellow, maxLines = 2, modifier = Modifier.weight(1f, fill = false),
+                    )
+                    com.wonderful.launcher.ui.components.RetroButton("ON に戻す", { SpecialPermission.ACCESSIBILITY.request(context) }, color = p.mint, filled = true)
+                    com.wonderful.launcher.ui.components.RetroButton("✕", { com.wonderful.launcher.system.A11yGuard.forget(context) }, color = p.pink)
+                }
             }
 
             ScreenEffects(s, p, paused = idle)

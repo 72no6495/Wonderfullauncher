@@ -29,7 +29,15 @@ object ItemRunner {
     /** 実行する。できたら true */
     fun run(context: Context, item: CylinderItem, screenshotDelayMs: Long = 0L): Boolean {
         val key = item.app
-        if (key != null) return launchKey(context, key)
+        if (key != null) {
+            // PayPay など、ユーザー補助を嫌がるアプリは先に OFF にしてから開く
+            val pkg = shortcut(context, key)?.pkg ?: key.substringBefore('/')
+            if (A11yGuard.needsPause(context, pkg)) {
+                A11yGuard.launch(context, pkg) { launchKey(context, key) }
+                return true
+            }
+            return launchKey(context, key)
+        }
         when (item.action ?: return false) {
             CylinderAction.HOME -> openLauncher(context, null)
             CylinderAction.SEARCH -> openLauncher(context, "SEARCH")

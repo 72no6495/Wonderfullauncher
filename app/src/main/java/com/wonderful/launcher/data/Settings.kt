@@ -547,6 +547,9 @@ data class IconOverride(
     val hasIcon: Boolean get() = image != null || text != null || (packPkg != null && drawable != null)
 }
 
+/** PayPay のパッケージ名（ユーザー補助が ON だと使えないアプリ） */
+const val PAYPAY_PACKAGE = "jp.ne.paypay.android.app"
+
 /** ショートカットのキーの先頭 */
 const val SHORTCUT_PREFIX = "shortcut:"
 
@@ -1127,6 +1130,12 @@ data class LauncherSettings(
     /** 電池が少なくなったら（充電していない時）自動で軽量モードにする */
     val batterySaver: Boolean = true,
     val batterySaverLevel: Int = 30,
+
+    // ── ユーザー補助を嫌がるアプリ ──
+    /** 開いている間だけユーザー補助を自動で OFF にするアプリ（パッケージ名）。PayPay など */
+    val a11yPauseApps: List<String> = listOf(PAYPAY_PACKAGE),
+    /** ホーム画面に戻ったら自動で ON に戻す（「安全な設定の書き込み」の許可が必要） */
+    val a11yAutoResume: Boolean = true,
     /** 描画の最大フレームレート（0 = 制限なし＝画面の最大。144Hz の端末だと 144fps になり発熱する） */
     val fpsLimit: Int = 60,
     /** 何秒操作しないと動く壁紙と自動回転を止めるか（0 = 止めない） */
@@ -1195,6 +1204,8 @@ data class LauncherData(
     val pinnedShortcuts: List<PinnedShortcut> = emptyList(),
     /** コントローラーのボタン・コマンド */
     val padBindings: List<PadBinding> = emptyList(),
+    /** ユーザー補助を一時的に OFF にした原因のアプリ（空なら OFF にしていない） */
+    val a11yPausedFor: String = "",
     /** アプリごとのアイコン・名前の変更（キー → 変更内容） */
     val iconOverrides: Map<String, IconOverride> = emptyMap(),
     /** シリンダーメニューに並べるもの（上から時計回り） */

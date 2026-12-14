@@ -28,22 +28,33 @@ class LauncherAccessibilityService : AccessibilityService() {
         instance = this
         val sc = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
         scope = sc
-        // コマンドが ON の時だけボタン入力を受け取る（OFF なら一切見ない）
+        // ON に戻ったので、一時的に OFF にしていた印を消す
+        val store = LauncherStore.get(this)
+        if (store.data.value.a11yPausedFor.isNotEmpty()) store.update { it.copy(a11yPausedFor = "") }
+        // コマンドが ON の時だけボタン入力を受け取る（OFF なら一切見ない）。
+        // ユーザー補助を嫌がるアプリ（PayPay など）が開いたことだけは知る必要があるので、そのアプリの画面の切り替わりだけを受け取る
         sc.launch {
-            LauncherStore.get(this@LauncherAccessibilityService).data
-                .map { it.settings.controller.commands }
+            store.data
+                .map { it.settings.controller.commands to it.settings.a11yPauseApps }
                 .distinctUntilChanged()
-                .collect { on -> setKeyFilter(on) }
+                .collect { (on, apps) -> configure(on, apps) }
         }
     }
 
-    private fun setKeyFilter(on: Boolean) {
+    private fun configure(keys: Boolean, pauseApps: List<String>) {
         val info = serviceInfo ?: return
-        info.flags = if (on) info.flags or AccessibilityServiceInfo.FLAG_REQUEST_FILTER_KEY_EVENTS
+        info.flags = if (keys) info.flags or AccessibilityServiceInfo.FLAG_REQUEST_FILTER_KEY_EVENTS
         else info.flags and AccessibilityServiceInfo.FLAG_REQUEST_FILTER_KEY_EVENTS.inv()
+        if (pauseApps.isEmpty()) {
+            info.eventTypes = AccessibilityEvent.TYPE_ANNOUNCEMENT
+            info.packageNames = null
+        } else {
+            info.eventTypes = AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED
+            info.packageNames = pauseApps.toTypedArray()
+        }
         serviceInfo = info
-        filtering = on
-        if (!on) ControllerHub.reset()
+        filtering = keys
+        if (!keys) ControllerHub.reset()
     }
 
     override fun onKeyEvent(event: KeyEvent): Boolean =
@@ -61,7 +72,12 @@ class LauncherAccessibilityService : AccessibilityService() {
         super.onDestroy()
     }
 
-    override fun onAccessibilityEvent(event: AccessibilityEvent?) = Unit
+    override fun onAccessibilityEvent(event: AccessibilityEvent?) {
+        // ユーザー補助を嫌がるアプリが開いたら、すぐに OFF にする（ホームに戻ったら ON に戻す）
+        if (event?.eventType != AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) return
+        val pkg = event.packageName?.toString() ?: return
+        if (pkg in A11yGuard.pauseApps(this)) A11yGuard.pauseFor(this, pkg)
+    }
     override fun onInterrupt() = Unit
 
     companion object {
@@ -73,6 +89,11 @@ class LauncherAccessibilityService : AccessibilityService() {
         /** ボタン入力を受け取っているか（このときはランチャーの画面ではコマンドを調べない。二重に動かないように） */
         @Volatile var filtering = false
             private set
+
+        /** 自分でユーザー補助を OFF にする（ON に戻すのは設定画面か、許可があれば A11yGuard） */
+        fun turnOff() {
+            instance?.let { runCatching { it.disableSelf() } }
+        }
 
         /** GLOBAL_ACTION_* を実行。サービスが無効なら false */
         fun perform(action: Int): Boolean = instance?.performGlobalAction(action) ?: false

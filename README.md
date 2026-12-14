@@ -173,6 +173,7 @@ Vaporwave / Synthwave / Outrun / Miami / Seapunk / Mac Plus の6色。Windows 95
 | 他のアプリに重ねて表示 | シリンダーメニュー |
 | カメラ | 壁紙「カメラ」（**映像は画面に映すだけで、保存も送信もしません**） |
 
+- PayPay など「ユーザー補助が ON だと使えない」アプリは、開く時だけ自動でユーザー補助を OFF にし、ホームに戻ると ON に戻します（設定 → 権限。自動で戻すには `adb shell pm grant com.wonderful.launcher android.permission.WRITE_SECURE_SETTINGS` を 1 回だけ実行）
 - インターネット権限を使わないため、データを外部に送信することはありません
 - 設定やレイアウトは端末の中にだけ保存されます
 
