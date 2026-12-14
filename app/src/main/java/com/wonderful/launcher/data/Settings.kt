@@ -470,6 +470,28 @@ enum class DockStyle(val label: String) {
     XP("Windows XP風"),
 }
 
+/** ドックの場所 */
+enum class DockPosition(val label: String) {
+    BOTTOM("画面の下"),
+    TOP("画面の上"),
+}
+
+/** いつものドックのアイコンの並べ方 */
+enum class DockAlign(val label: String) {
+    SPREAD("均等に広げる"),
+    CENTER("中央に寄せる"),
+    START("左に寄せる"),
+    END("右に寄せる"),
+}
+
+/** XP風ドックの配色（XP の 3 つのテーマ＋好きな色） */
+enum class XpTheme(val label: String) {
+    BLUE("ブルー"),
+    OLIVE("オリーブ"),
+    SILVER("シルバー"),
+    CUSTOM("好きな色"),
+}
+
 /** XP風ドックの右側（通知領域）に並べるもの */
 enum class TrayItem(val label: String) {
     NOTIFICATIONS("通知の数"),
@@ -979,13 +1001,34 @@ data class LauncherSettings(
     // ── ドック ──
     val showDock: Boolean = true,
     val dockIconSizeDp: Float = 50f,
+    /** 背景を付ける（OFF なら透明でアイコンだけ） */
     val dockGlass: Boolean = true,
+    val dockPosition: DockPosition = DockPosition.BOTTOM,
+    /** 画面の端（下または上）からの距離と、左右の余白（dp） */
+    val dockMarginDp: Float = 10f,
+    val dockSideMarginDp: Float = 16f,
+    val dockAlign: DockAlign = DockAlign.SPREAD,
+    /** アイコンの間隔（均等以外の並べ方の時） */
+    val dockIconGapDp: Float = 14f,
+    /** 背景の色（0 ならテーマ色のグラデーション）と濃さ */
+    val dockColor: Long = 0L,
+    val dockOpacity: Float = 1f,
+    val dockBorder: Boolean = true,
+    val dockCornerDp: Float = 22f,
+    /** 背景の内側の上下の余白（dp） */
+    val dockPaddingDp: Float = 10f,
+    val dockShowLabels: Boolean = false,
     val dockStyle: DockStyle = DockStyle.CLASSIC,
     /** XP風：右側に並べるもの（この順で並ぶ） */
     val xpTray: List<TrayItem> = listOf(TrayItem.NOTIFICATIONS, TrayItem.BATTERY, TrayItem.CLOCK),
     val xpStartLabel: String = "スタート",
     /** スタートボタンの絵を、Windows の旗ではなくこのアプリのアイコンにする */
     val xpStartAppIcon: Boolean = false,
+    val xpTheme: XpTheme = XpTheme.BLUE,
+    /** タスクバーの高さ・ピン留めアイコンの大きさ（dp）・スタートボタンの大きさ（倍） */
+    val xpBarHeightDp: Float = 46f,
+    val xpIconSizeDp: Float = 28f,
+    val xpStartScale: Float = 1f,
     val xpUserName: String = "ユーザー",
 
     // ── ジェスチャー ──

@@ -109,6 +109,7 @@ import com.wonderful.launcher.ui.components.rememberBatteryState
 import com.wonderful.launcher.ui.components.XpTaskbar
 import com.wonderful.launcher.ui.components.XpMenuAction
 import com.wonderful.launcher.data.DockStyle
+import com.wonderful.launcher.data.DockPosition
 import com.wonderful.launcher.data.SpecialPermission
 import com.wonderful.launcher.ui.wallpaper.rememberMirrorCapture
 import kotlin.math.min
@@ -271,8 +272,51 @@ fun HomeScreen(vm: LauncherViewModel, onAddSystemWidget: AddSystemWidget) {
             ) {
             WallpaperLayer(s, p, paused = panel != Panel.NONE || idle)
 
+            // ドック（設定で画面の下か上に置く）
+            val dock: @Composable (Modifier) -> Unit = { m ->
+                    if (s.showDock && s.dockStyle == DockStyle.XP) {
+                        // Windows XP 風のタスクバー
+                        val frequent = remember(apps, data.launchCounts, data.hiddenApps) {
+                            apps.filter { it.key !in data.hiddenApps && (data.launchCounts[it.key] ?: 0) > 0 }
+                                .sortedByDescending { data.launchCounts[it.key] ?: 0 }.take(8)
+                                .ifEmpty { sphereApps.take(8) }
+                        }
+                        val notifAccess = remember(panel) { SpecialPermission.NOTIFICATIONS.isGranted(context) }
+                        XpTaskbar(
+                            s, dockApps, frequent, apps.filter { it.key !in data.hiddenApps }, icons,
+                            notificationCount = if (notifAccess) badges.values.sum() else null,
+                            battery = battery,
+                            modifier = m,
+                            onLaunch = { vm.launch(it) },
+                            onLongPress = { vm.showMenu(it) },
+                            onMenuAction = { a ->
+                                when (a) {
+                                    XpMenuAction.SEARCH -> vm.openPanel(Panel.SEARCH)
+                                    XpMenuAction.RECENT -> vm.openPanel(Panel.RECENT)
+                                    XpMenuAction.FOLDERS -> vm.openPanel(Panel.FOLDERS)
+                                    XpMenuAction.WIDGETS -> vm.openPanel(Panel.WIDGETS)
+                                    XpMenuAction.LAUNCHER_SETTINGS -> vm.openPanel(Panel.SETTINGS)
+                                    XpMenuAction.ANDROID_SETTINGS -> SystemActions.safeStart(
+                                        context, android.content.Intent(android.provider.Settings.ACTION_SETTINGS).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK),
+                                    )
+                                    XpMenuAction.LOCK -> SystemActions.lockScreen(context)
+                                    XpMenuAction.POWER -> SystemActions.globalAction(context, AccessibilityService.GLOBAL_ACTION_POWER_DIALOG)
+                                }
+                            },
+                        )
+                    } else if (s.showDock && dockApps.isNotEmpty()) {
+                        Dock(
+                            dockApps, icons, badges,
+                            onLaunch = { vm.launch(it) }, onLongPress = { vm.showMenu(it) },
+                            onReorder = { vm.setDockOrder(it) },
+                            modifier = m,
+                        )
+                    }
+            }
+
             // ── ホーム ──
             Column(Modifier.fillMaxSize().systemBarsPadding()) {
+                if (s.dockPosition == DockPosition.TOP) dock(Modifier.padding(top = s.dockMarginDp.dp))
                 // 上部: 時計＋スワイプ（下・左・右）の受付エリア
                 Box(
                     Modifier
@@ -368,43 +412,7 @@ fun HomeScreen(vm: LauncherViewModel, onAddSystemWidget: AddSystemWidget) {
                         },
                     contentAlignment = Alignment.BottomCenter,
                 ) {
-                    if (s.showDock && s.dockStyle == DockStyle.XP) {
-                        // Windows XP 風のタスクバー
-                        val frequent = remember(apps, data.launchCounts, data.hiddenApps) {
-                            apps.filter { it.key !in data.hiddenApps && (data.launchCounts[it.key] ?: 0) > 0 }
-                                .sortedByDescending { data.launchCounts[it.key] ?: 0 }.take(8)
-                                .ifEmpty { sphereApps.take(8) }
-                        }
-                        val notifAccess = remember(panel) { SpecialPermission.NOTIFICATIONS.isGranted(context) }
-                        XpTaskbar(
-                            s, dockApps, frequent, apps.filter { it.key !in data.hiddenApps }, icons,
-                            notificationCount = if (notifAccess) badges.values.sum() else null,
-                            battery = battery,
-                            onLaunch = { vm.launch(it) },
-                            onLongPress = { vm.showMenu(it) },
-                            onMenuAction = { a ->
-                                when (a) {
-                                    XpMenuAction.SEARCH -> vm.openPanel(Panel.SEARCH)
-                                    XpMenuAction.RECENT -> vm.openPanel(Panel.RECENT)
-                                    XpMenuAction.FOLDERS -> vm.openPanel(Panel.FOLDERS)
-                                    XpMenuAction.WIDGETS -> vm.openPanel(Panel.WIDGETS)
-                                    XpMenuAction.LAUNCHER_SETTINGS -> vm.openPanel(Panel.SETTINGS)
-                                    XpMenuAction.ANDROID_SETTINGS -> SystemActions.safeStart(
-                                        context, android.content.Intent(android.provider.Settings.ACTION_SETTINGS).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK),
-                                    )
-                                    XpMenuAction.LOCK -> SystemActions.lockScreen(context)
-                                    XpMenuAction.POWER -> SystemActions.globalAction(context, AccessibilityService.GLOBAL_ACTION_POWER_DIALOG)
-                                }
-                            },
-                        )
-                    } else if (s.showDock && dockApps.isNotEmpty()) {
-                        Dock(
-                            dockApps, icons, badges,
-                            onLaunch = { vm.launch(it) }, onLongPress = { vm.showMenu(it) },
-                            onReorder = { vm.setDockOrder(it) },
-                            modifier = Modifier.padding(bottom = 10.dp),
-                        )
-                    }
+                    if (s.dockPosition == DockPosition.BOTTOM) dock(Modifier.padding(bottom = s.dockMarginDp.dp))
                 }
             }
 

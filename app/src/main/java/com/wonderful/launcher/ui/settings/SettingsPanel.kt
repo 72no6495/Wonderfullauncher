@@ -64,6 +64,9 @@ import com.wonderful.launcher.data.PalettePreset
 import com.wonderful.launcher.data.AppOrder
 import com.wonderful.launcher.data.TrayItem
 import com.wonderful.launcher.data.DockStyle
+import com.wonderful.launcher.data.XpTheme
+import com.wonderful.launcher.data.DockAlign
+import com.wonderful.launcher.data.DockPosition
 import com.wonderful.launcher.data.PanelAnim
 import com.wonderful.launcher.data.RecentSource
 import com.wonderful.launcher.data.SortOrder
@@ -748,9 +751,40 @@ private fun FolderDockTab(
     SectionHeader("ドック")
     SwitchSetting("ドックを表示", s.showDock) { v -> u { it.copy(showDock = v) } }
     ChoiceSetting("ドックの見た目", DockStyle.entries, s.dockStyle, { it.label }) { v -> u { it.copy(dockStyle = v) } }
+    ChoiceSetting("場所", DockPosition.entries, s.dockPosition, { it.label }) { v -> u { it.copy(dockPosition = v) } }
+    SliderSetting(if (s.dockPosition == DockPosition.TOP) "上からの距離" else "下からの距離", s.dockMarginDp, 0f..200f, format = { "${it.toInt()}dp" }) { v -> u { it.copy(dockMarginDp = v) } }
     if (s.dockStyle == DockStyle.CLASSIC) {
-        SliderSetting("ドックのアイコンサイズ", s.dockIconSizeDp, 36f..72f, format = { "${it.toInt()}dp" }) { v -> u { it.copy(dockIconSizeDp = v) } }
-        SwitchSetting("すりガラス背景", s.dockGlass) { v -> u { it.copy(dockGlass = v) } }
+        SectionHeader("いつものドックの見た目")
+        SliderSetting("アイコンの大きさ", s.dockIconSizeDp, 28f..96f, format = { "${it.toInt()}dp" }) { v -> u { it.copy(dockIconSizeDp = v) } }
+        ChoiceSetting("並べ方", DockAlign.entries, s.dockAlign, { it.label }) { v -> u { it.copy(dockAlign = v) } }
+        if (s.dockAlign != DockAlign.SPREAD) {
+            SliderSetting("アイコンの間隔", s.dockIconGapDp, 0f..60f, format = { "${it.toInt()}dp" }) { v -> u { it.copy(dockIconGapDp = v) } }
+        }
+        SwitchSetting("アプリ名を表示", s.dockShowLabels) { v -> u { it.copy(dockShowLabels = v) } }
+        SliderSetting("左右の余白", s.dockSideMarginDp, 0f..120f, format = { "${it.toInt()}dp" }) { v -> u { it.copy(dockSideMarginDp = v) } }
+        SwitchSetting("背景を付ける", s.dockGlass, "OFF にするとアイコンだけが浮かびます") { v -> u { it.copy(dockGlass = v) } }
+        if (s.dockGlass) {
+            SwitchSetting("背景をテーマ色のグラデーションにする", s.dockColor == 0L, "OFF にすると下で好きな色を選べます") { v ->
+                u { it.copy(dockColor = if (v) 0L else 0xCC1A0033) }
+            }
+            if (s.dockColor != 0L) ColorSetting("背景の色", s.dockColor) { v -> u { it.copy(dockColor = v) } }
+            SliderSetting("背景の濃さ", s.dockOpacity, 0f..1f, format = ::pct) { v -> u { it.copy(dockOpacity = v) } }
+            SliderSetting("角の丸み", s.dockCornerDp, 0f..48f, format = { "${it.toInt()}dp" }) { v -> u { it.copy(dockCornerDp = v) } }
+            SliderSetting("背景の上下の余白", s.dockPaddingDp, 0f..40f, format = { "${it.toInt()}dp" }) { v -> u { it.copy(dockPaddingDp = v) } }
+            SwitchSetting("ネオンの縁取り", s.dockBorder) { v -> u { it.copy(dockBorder = v) } }
+        }
+        Spacer(Modifier.height(6.dp))
+        RetroButton("ドックの見た目を初期値に戻す", {
+            val d = LauncherSettings()
+            u {
+                it.copy(
+                    dockIconSizeDp = d.dockIconSizeDp, dockGlass = d.dockGlass, dockMarginDp = d.dockMarginDp,
+                    dockSideMarginDp = d.dockSideMarginDp, dockAlign = d.dockAlign, dockIconGapDp = d.dockIconGapDp,
+                    dockColor = d.dockColor, dockOpacity = d.dockOpacity, dockBorder = d.dockBorder,
+                    dockCornerDp = d.dockCornerDp, dockPaddingDp = d.dockPaddingDp, dockShowLabels = d.dockShowLabels,
+                )
+            }
+        }, Modifier.fillMaxWidth(), color = p.pink)
     } else {
         XpDockSettings(s, u)
     }
@@ -784,6 +818,14 @@ private fun XpDockSettings(s: LauncherSettings, u: Update) {
     RetroLabel("スタートボタンの文字", size = 12.sp, color = p.cyan)
     RetroTextField(s.xpStartLabel, { v -> u { it.copy(xpStartLabel = v.take(12)) } }, "スタート", Modifier.fillMaxWidth())
     SwitchSetting("スタートボタンの絵をこのアプリのアイコンにする", s.xpStartAppIcon, "OFF なら Windows 風の 4 色の旗") { v -> u { it.copy(xpStartAppIcon = v) } }
+    Spacer(Modifier.height(6.dp))
+    ChoiceSetting("配色", XpTheme.entries, s.xpTheme, { it.label }, "ブルー・オリーブ・シルバーは XP と同じ色") { v ->
+        u { it.copy(xpTheme = v, dockColor = if (v == XpTheme.CUSTOM && it.dockColor == 0L) 0xFF6A3FA0 else it.dockColor) }
+    }
+    if (s.xpTheme == XpTheme.CUSTOM) ColorSetting("タスクバーの色", if (s.dockColor == 0L) 0xFF6A3FA0 else s.dockColor) { v -> u { it.copy(dockColor = v) } }
+    SliderSetting("タスクバーの高さ", s.xpBarHeightDp, 36f..72f, "通知領域の文字も一緒に大きくなります", format = { "${it.toInt()}dp" }) { v -> u { it.copy(xpBarHeightDp = v) } }
+    SliderSetting("スタートボタンの大きさ", s.xpStartScale, 0.7f..1.6f, format = { "%.1f倍".format(it) }) { v -> u { it.copy(xpStartScale = v) } }
+    SliderSetting("ピン留めアイコンの大きさ", s.xpIconSizeDp, 18f..44f, format = { "${it.toInt()}dp" }) { v -> u { it.copy(xpIconSizeDp = v) } }
     Spacer(Modifier.height(6.dp))
     RetroLabel("スタートメニューに出す名前", size = 12.sp, color = p.cyan)
     RetroTextField(s.xpUserName, { v -> u { it.copy(xpUserName = v.take(24)) } }, "ユーザー", Modifier.fillMaxWidth())
