@@ -88,6 +88,10 @@ class AppRepository(private val context: Context, private val scope: CoroutineSc
     @Volatile private var shortcuts: List<PinnedShortcut> = emptyList()
     @Volatile private var pack: IconPack? = null
     private var iconJob: Job? = null
+    /** 一覧の作り直しの番号。古い作り直しが後から終わって、新しい一覧を上書きしないように */
+    private val refreshGen = java.util.concurrent.atomic.AtomicInteger(0)
+    /** 前回調べた時の「パッケージの変更」の番号 */
+    @Volatile private var changeSeq = 0
 
     private val iconPx = (context.resources.displayMetrics.density * 72).toInt().coerceIn(96, 192)
 
@@ -137,7 +141,25 @@ class AppRepository(private val context: Context, private val scope: CoroutineSc
         if (labelsChanged) refresh() else renderIcons(onlyMissing = false)
     }
 
+    /**
+     * ホーム画面に戻った時など：前回からアプリが入った・消えた・更新されたなら一覧を作り直す。
+     * （端末によっては、ランチャーが裏にいる間の知らせが届かないことがあるため）
+     */
+    fun checkForChanges() {
+        scope.launch(Dispatchers.IO) {
+            val changed = runCatching { context.packageManager.getChangedPackages(changeSeq) }.getOrNull() ?: return@launch
+            val first = changeSeq == 0
+            changeSeq = changed.sequenceNumber
+            if (!first && changed.packageNames.isNotEmpty()) {
+                changed.packageNames.forEach { pkg -> rawIcons.keys.removeAll { it.startsWith("$pkg/") } }
+                _icons.value = _icons.value.filterKeys { k -> changed.packageNames.none { k.startsWith("$it/") } }
+                refresh()
+            }
+        }
+    }
+
     fun refresh() {
+        val gen = refreshGen.incrementAndGet()
         scope.launch(Dispatchers.IO) {
             val myUser = Process.myUserHandle()
             val collator = Collator.getInstance(Locale.getDefault())
@@ -178,13 +200,15 @@ class AppRepository(private val context: Context, private val scope: CoroutineSc
                     packageName = sc.pkg,
                     component = ComponentName(sc.pkg, sc.shortcutId),
                     user = user,
-                    installTime = 0L,
+                    installTime = sc.addedAt,
                     isWorkProfile = user != myUser,
                     shortcutId = sc.shortcutId,
                     originalLabel = sc.label,
                 )
             }
             list.sortWith { a, b -> collator.compare(a.label, b.label) }
+            // もっと新しい作り直しが始まっていたら、この結果は捨てる
+            if (gen != refreshGen.get()) return@launch
             activityInfos.keys.retainAll(seen)
             rawIcons.keys.retainAll(seen)
             _apps.value = list
