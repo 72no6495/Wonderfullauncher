@@ -63,6 +63,9 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.input.pointer.positionChange
 import com.wonderful.launcher.data.AppInfo
 import com.wonderful.launcher.data.AppOrder
+import com.wonderful.launcher.data.DockAlign
+import androidx.compose.foundation.layout.width
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.foundation.gestures.waitForUpOrCancellation
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableFloatStateOf
@@ -284,7 +287,7 @@ fun Dock(
     val s = LocalSettings.current
     val p = LocalPalette.current
     val haptics = LocalHapticFeedback.current
-    val shape = RoundedCornerShape(22.dp)
+    val shape = RoundedCornerShape(s.dockCornerDp.dp)
     // ドラッグ中だけ画面の中で並びを入れ替える。離したら保存
     var local by remember { mutableStateOf(apps) }
     var dragKey by remember { mutableStateOf<String?>(null) }
@@ -297,27 +300,49 @@ fun Dock(
     val launch by rememberUpdatedState(onLaunch)
     val long by rememberUpdatedState(onLongPress)
     val reorder by rememberUpdatedState(onReorder)
-    val iconPx = with(LocalDensity.current) { s.dockIconSizeDp.dp.toPx() }
-    // 均等に並べた時の i 番目の中心（SpaceEvenly と同じ計算）
-    fun center(i: Int, n: Int): Float {
-        val gap = ((rowW - n * iconPx) / (n + 1)).coerceAtLeast(0f)
-        return gap + iconPx / 2 + i * (gap + iconPx)
+    val density = LocalDensity.current
+    val iconPx = with(density) { s.dockIconSizeDp.dp.toPx() }
+    // 1 つ分の幅（名前を出す時は少し広く）
+    val slotDp = s.dockIconSizeDp.dp + if (s.dockShowLabels) 14.dp else 0.dp
+    val slotPx = with(density) { slotDp.toPx() }
+    val gapPx = with(density) { s.dockIconGapDp.dp.toPx() }
+    // i 番目の中心＝first + i × step（並べ方の設定と同じ計算）
+    fun firstAndStep(n: Int): Pair<Float, Float> = if (s.dockAlign == DockAlign.SPREAD) {
+        val gap = ((rowW - n * slotPx) / (n + 1)).coerceAtLeast(0f)
+        (gap + slotPx / 2) to (gap + slotPx)
+    } else {
+        val total = n * slotPx + (n - 1) * gapPx
+        val start = when (s.dockAlign) {
+            DockAlign.CENTER -> (rowW - total) / 2
+            DockAlign.END -> rowW - total
+            else -> 0f
+        }
+        (start + slotPx / 2) to (slotPx + gapPx)
     }
+    fun center(i: Int, n: Int): Float = firstAndStep(n).let { (f, st) -> f + i * st }
     fun indexAt(x: Float, n: Int): Int {
-        val gap = ((rowW - n * iconPx) / (n + 1)).coerceAtLeast(0f)
-        return ((x - gap - iconPx / 2) / (gap + iconPx)).roundToInt().coerceIn(0, n - 1)
+        val (f, st) = firstAndStep(n)
+        return ((x - f) / st.coerceAtLeast(1f)).roundToInt().coerceIn(0, n - 1)
     }
+    val bgColor = if (s.dockColor == 0L) null else Color(s.dockColor)
     Row(
         modifier
             .fillMaxWidth()
-            .padding(horizontal = 16.dp)
+            .padding(horizontal = s.dockSideMarginDp.dp)
             .let {
-                if (s.dockGlass) it.clip(shape)
-                    .background(Brush.verticalGradient(listOf(p.purple.copy(alpha = 0.25f), Color.Black.copy(alpha = 0.45f))))
-                    .border(1.dp, Brush.horizontalGradient(listOf(p.pink, p.cyan)), shape)
-                else it
+                if (s.dockGlass) {
+                    val a = s.dockOpacity.coerceIn(0f, 1f)
+                    val bg = if (bgColor == null) {
+                        Brush.verticalGradient(listOf(p.purple.copy(alpha = 0.25f * a), Color.Black.copy(alpha = 0.45f * a)))
+                    } else {
+                        Brush.verticalGradient(listOf(bgColor.copy(alpha = bgColor.alpha * a), lerp(bgColor, Color.Black, 0.3f).copy(alpha = bgColor.alpha * a)))
+                    }
+                    it.clip(shape).background(bg).let { m ->
+                        if (s.dockBorder) m.border(1.dp, Brush.horizontalGradient(listOf(p.pink, p.cyan)), shape) else m
+                    }
+                } else it
             }
-            .padding(vertical = 10.dp, horizontal = 8.dp)
+            .padding(vertical = s.dockPaddingDp.dp, horizontal = 8.dp)
             .onSizeChanged { rowW = it.width }
             .pointerInput(Unit) {
                 awaitEachGesture {
@@ -366,7 +391,12 @@ fun Dock(
                     else if (changed) reorder(current.map { it.key })
                 }
             },
-        horizontalArrangement = Arrangement.SpaceEvenly,
+        horizontalArrangement = when (s.dockAlign) {
+            DockAlign.SPREAD -> Arrangement.SpaceEvenly
+            DockAlign.CENTER -> Arrangement.spacedBy(s.dockIconGapDp.dp, Alignment.CenterHorizontally)
+            DockAlign.START -> Arrangement.spacedBy(s.dockIconGapDp.dp, Alignment.Start)
+            DockAlign.END -> Arrangement.spacedBy(s.dockIconGapDp.dp, Alignment.End)
+        },
         verticalAlignment = Alignment.CenterVertically,
     ) {
         local.forEachIndexed { i, app ->
@@ -379,18 +409,29 @@ fun Dock(
                 // 並びが変わったら、前の場所からすべるように動く
                 val target = center(i, local.size)
                 val slide by animateFloatAsState(target, spring(stiffness = 600f), label = "dockSlide")
-                Box(
+                Column(
                     Modifier
+                        .width(slotDp)
                         .zIndex(if (dragging) 1f else 0f)
                         .graphicsLayer {
                             translationX = if (dragging) dragX - target else slide - target
                             scaleX = sc; scaleY = sc
                         },
+                    horizontalAlignment = Alignment.CenterHorizontally,
                 ) {
-                    AppIcon(icons[app.key], app.label, s.dockIconSizeDp.dp)
-                    val count = if (app.isWorkProfile) 0 else badges[app.packageName] ?: 0
-                    if (s.showBadges && count > 0) {
-                        Badge(count, s.badgeShowCount, Modifier.align(Alignment.TopEnd))
+                    Box {
+                        AppIcon(icons[app.key], app.label, s.dockIconSizeDp.dp)
+                        val count = if (app.isWorkProfile) 0 else badges[app.packageName] ?: 0
+                        if (s.showBadges && count > 0) {
+                            Badge(count, s.badgeShowCount, Modifier.align(Alignment.TopEnd))
+                        }
+                    }
+                    if (s.dockShowLabels) {
+                        Text(
+                            app.label, color = p.text, fontSize = 10.sp, maxLines = 1,
+                            overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                            modifier = Modifier.padding(top = 3.dp),
+                        )
                     }
                 }
             }

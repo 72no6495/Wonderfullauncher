@@ -57,4 +57,20 @@ class LookAndDockTest {
         // 設定で OFF なら電池が少なくてもそのまま
         assertEquals(s.copy(batterySaver = false), s.copy(batterySaver = false).effective(lowBattery = true))
     }
+
+    @Test
+    fun dockLookDefaultsAndClamps() {
+        val d = BackupCodec.decode("""{"settings":{"dockIconSizeDp":500,"dockOpacity":-1,"xpBarHeightDp":10,"xpStartScale":9,"dockPosition":"TOP","xpTheme":"OLIVE"}}""")
+        assertEquals(96f, d.settings.dockIconSizeDp)
+        assertEquals(0f, d.settings.dockOpacity)
+        assertEquals(36f, d.settings.xpBarHeightDp)
+        assertEquals(1.6f, d.settings.xpStartScale)
+        assertEquals(DockPosition.TOP, d.settings.dockPosition)
+        assertEquals(XpTheme.OLIVE, d.settings.xpTheme)
+        val old = LauncherSettings()
+        assertEquals(DockPosition.BOTTOM, old.dockPosition)
+        assertEquals(DockAlign.SPREAD, old.dockAlign)
+        assertEquals(0L, old.dockColor)
+        assertEquals(XpTheme.BLUE, old.xpTheme)
+    }
 }
