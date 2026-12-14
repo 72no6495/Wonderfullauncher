@@ -141,6 +141,15 @@
                 android:resource="@xml/accessibility_controller" />
         </service>
 
+        <!-- Shizuku から権限を受け取るため（Shizuku で許可した時だけ使う） -->
+        <provider
+            android:name="rikka.shizuku.ShizukuProvider"
+            android:authorities="${applicationId}.shizuku"
+            android:enabled="true"
+            android:exported="true"
+            android:multiprocess="false"
+            android:permission="android.permission.INTERACT_ACROSS_USERS_FULL" />
+
         <!-- 通知バッジ用（ユーザーが許可した場合のみ動作） -->
         <service
             android:name=".system.BadgeListenerService"

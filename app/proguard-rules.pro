@@ -6,3 +6,7 @@
     *** Companion;
     kotlinx.serialization.KSerializer serializer(...);
 }
+
+# Shizuku：newProcess を名前で呼ぶので消したり名前を変えたりしない
+-keep class rikka.shizuku.Shizuku { *; }
+-keep class rikka.shizuku.ShizukuRemoteProcess { *; }
