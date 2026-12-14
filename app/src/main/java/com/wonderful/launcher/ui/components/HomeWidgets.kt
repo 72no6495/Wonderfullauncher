@@ -282,12 +282,16 @@ fun Dock(
     onLongPress: (AppInfo) -> Unit,
     onReorder: (List<String>) -> Unit,
     modifier: Modifier = Modifier,
+    /** ドックの下をこの高さだけドックの色で塗る（ナビゲーションバーの隙間を埋める） */
+    fillBelow: androidx.compose.ui.unit.Dp = 0.dp,
 ) {
     if (apps.isEmpty()) return
     val s = LocalSettings.current
     val p = LocalPalette.current
     val haptics = LocalHapticFeedback.current
-    val shape = RoundedCornerShape(s.dockCornerDp.dp)
+    // 下の隙間を埋める時は、下の角を四角にして画面の下までつなげる
+    val shape = if (fillBelow > 0.dp) RoundedCornerShape(topStart = s.dockCornerDp.dp, topEnd = s.dockCornerDp.dp)
+    else RoundedCornerShape(s.dockCornerDp.dp)
     // ドラッグ中だけ画面の中で並びを入れ替える。離したら保存
     var local by remember { mutableStateOf(apps) }
     var dragKey by remember { mutableStateOf<String?>(null) }
@@ -329,6 +333,15 @@ fun Dock(
         modifier
             .fillMaxWidth()
             .padding(horizontal = s.dockSideMarginDp.dp)
+            .let {
+                // 下の隙間を埋める：ドックの下端の色で画面の下まで伸ばす
+                if (s.dockGlass && fillBelow > 0.dp) it.drawBehind {
+                    val a = s.dockOpacity.coerceIn(0f, 1f)
+                    val c = if (bgColor == null) Color.Black.copy(alpha = 0.45f * a)
+                    else lerp(bgColor, Color.Black, 0.3f).copy(alpha = bgColor.alpha * a)
+                    drawRect(c, Offset(0f, size.height), androidx.compose.ui.geometry.Size(size.width, fillBelow.toPx()))
+                } else it
+            }
             .let {
                 if (s.dockGlass) {
                     val a = s.dockOpacity.coerceIn(0f, 1f)

@@ -58,6 +58,9 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.imePadding
@@ -274,12 +277,15 @@ fun HomeScreen(vm: LauncherViewModel, onAddSystemWidget: AddSystemWidget) {
 
             // ドック（設定で画面の下か上に置く）
             val dock: @Composable (Modifier) -> Unit = { m ->
+                // 下にある時、ドックの下（端からの距離＋ナビゲーションバー）をドックの色で埋める
+                val navBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+                val fill = if (s.dockFillBottom && s.dockPosition == DockPosition.BOTTOM) s.dockMarginDp.dp + navBottom else 0.dp
                     if (s.showDock && s.dockStyle == DockStyle.XP) {
                         // Windows XP 風のタスクバー
-                        val frequent = remember(apps, data.launchCounts, data.hiddenApps) {
+                        val frequent = remember(apps, data.launchCounts, data.hiddenApps, s.xpMenuFrequentCount) {
                             apps.filter { it.key !in data.hiddenApps && (data.launchCounts[it.key] ?: 0) > 0 }
-                                .sortedByDescending { data.launchCounts[it.key] ?: 0 }.take(8)
-                                .ifEmpty { sphereApps.take(8) }
+                                .sortedByDescending { data.launchCounts[it.key] ?: 0 }.take(s.xpMenuFrequentCount)
+                                .ifEmpty { sphereApps.take(s.xpMenuFrequentCount) }
                         }
                         val notifAccess = remember(panel) { SpecialPermission.NOTIFICATIONS.isGranted(context) }
                         XpTaskbar(
@@ -287,6 +293,7 @@ fun HomeScreen(vm: LauncherViewModel, onAddSystemWidget: AddSystemWidget) {
                             notificationCount = if (notifAccess) badges.values.sum() else null,
                             battery = battery,
                             modifier = m,
+                            fillBelow = fill,
                             onLaunch = { vm.launch(it) },
                             onLongPress = { vm.showMenu(it) },
                             onMenuAction = { a ->
@@ -310,6 +317,7 @@ fun HomeScreen(vm: LauncherViewModel, onAddSystemWidget: AddSystemWidget) {
                             onLaunch = { vm.launch(it) }, onLongPress = { vm.showMenu(it) },
                             onReorder = { vm.setDockOrder(it) },
                             modifier = m,
+                            fillBelow = fill,
                         )
                     }
             }

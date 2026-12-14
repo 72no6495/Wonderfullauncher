@@ -492,6 +492,24 @@ enum class XpTheme(val label: String) {
     CUSTOM("好きな色"),
 }
 
+/** スタートボタンの形 */
+enum class StartShape(val label: String) {
+    XP("XP（右だけ丸い）"),
+    PILL("まるい"),
+    SQUARE("四角"),
+    ORB("丸ボタン"),
+}
+
+/** スタートメニューの右側に並べるもの */
+enum class XpMenuItem(val label: String) {
+    SEARCH("検索"),
+    RECENT("最近使ったもの"),
+    FOLDERS("フォルダ"),
+    WIDGETS("ウィジェット"),
+    LAUNCHER_SETTINGS("ランチャーの設定"),
+    ANDROID_SETTINGS("コントロール パネル"),
+}
+
 /** XP風ドックの右側（通知領域）に並べるもの */
 enum class TrayItem(val label: String) {
     NOTIFICATIONS("通知の数"),
@@ -1029,6 +1047,20 @@ data class LauncherSettings(
     val xpBarHeightDp: Float = 46f,
     val xpIconSizeDp: Float = 28f,
     val xpStartScale: Float = 1f,
+    /** スタートボタンの色（0 なら XP の緑）と形 */
+    val xpStartColor: Long = 0L,
+    val xpStartShape: StartShape = StartShape.XP,
+    /** スタートメニュー：ピン留め（ドックのアプリ）・よく使うアプリとその数・ユーザー名の欄・右側の項目・ロック/電源・高さ */
+    val xpMenuShowPinned: Boolean = false,
+    val xpMenuShowFrequent: Boolean = true,
+    val xpMenuFrequentCount: Int = 8,
+    val xpMenuShowUser: Boolean = true,
+    val xpMenuUserAppIcon: Boolean = false,
+    val xpMenuItems: List<XpMenuItem> = XpMenuItem.entries.toList(),
+    val xpMenuShowPower: Boolean = true,
+    val xpMenuHeightDp: Float = 380f,
+    /** ドックが画面の下にある時、ドックの下（ナビゲーションバーの部分など）の隙間をドックの色で埋める */
+    val dockFillBottom: Boolean = false,
     val xpUserName: String = "ユーザー",
 
     // ── ジェスチャー ──

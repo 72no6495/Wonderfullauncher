@@ -64,6 +64,8 @@ import com.wonderful.launcher.data.PalettePreset
 import com.wonderful.launcher.data.AppOrder
 import com.wonderful.launcher.data.TrayItem
 import com.wonderful.launcher.data.DockStyle
+import com.wonderful.launcher.data.XpMenuItem
+import com.wonderful.launcher.data.StartShape
 import com.wonderful.launcher.data.XpTheme
 import com.wonderful.launcher.data.DockAlign
 import com.wonderful.launcher.data.DockPosition
@@ -753,6 +755,12 @@ private fun FolderDockTab(
     ChoiceSetting("ドックの見た目", DockStyle.entries, s.dockStyle, { it.label }) { v -> u { it.copy(dockStyle = v) } }
     ChoiceSetting("場所", DockPosition.entries, s.dockPosition, { it.label }) { v -> u { it.copy(dockPosition = v) } }
     SliderSetting(if (s.dockPosition == DockPosition.TOP) "上からの距離" else "下からの距離", s.dockMarginDp, 0f..200f, format = { "${it.toInt()}dp" }) { v -> u { it.copy(dockMarginDp = v) } }
+    if (s.dockPosition == DockPosition.BOTTOM) {
+        SwitchSetting(
+            "下の隙間をドックの色で埋める", s.dockFillBottom,
+            "ドックの下（下からの距離と、画面下のボタン・ナビゲーションバーの部分）をドックの色でつなげます。いつものドックは「背景を付ける」が ON の時だけ",
+        ) { v -> u { it.copy(dockFillBottom = v) } }
+    }
     if (s.dockStyle == DockStyle.CLASSIC) {
         SectionHeader("いつものドックの見た目")
         SliderSetting("アイコンの大きさ", s.dockIconSizeDp, 28f..96f, format = { "${it.toInt()}dp" }) { v -> u { it.copy(dockIconSizeDp = v) } }
@@ -824,8 +832,41 @@ private fun XpDockSettings(s: LauncherSettings, u: Update) {
     }
     if (s.xpTheme == XpTheme.CUSTOM) ColorSetting("タスクバーの色", if (s.dockColor == 0L) 0xFF6A3FA0 else s.dockColor) { v -> u { it.copy(dockColor = v) } }
     SliderSetting("タスクバーの高さ", s.xpBarHeightDp, 36f..72f, "通知領域の文字も一緒に大きくなります", format = { "${it.toInt()}dp" }) { v -> u { it.copy(xpBarHeightDp = v) } }
+    SectionHeader("スタートボタン")
+    ChoiceSetting("形", StartShape.entries, s.xpStartShape, { it.label }, "丸ボタンは文字を出さず、絵だけの丸いボタンになります") { v -> u { it.copy(xpStartShape = v) } }
+    SwitchSetting("色を XP の緑にする", s.xpStartColor == 0L, "OFF にすると好きな色を選べます") { v -> u { it.copy(xpStartColor = if (v) 0L else 0xFFE0457B) } }
+    if (s.xpStartColor != 0L) ColorSetting("スタートボタンの色", s.xpStartColor) { v -> u { it.copy(xpStartColor = v) } }
     SliderSetting("スタートボタンの大きさ", s.xpStartScale, 0.7f..1.6f, format = { "%.1f倍".format(it) }) { v -> u { it.copy(xpStartScale = v) } }
     SliderSetting("ピン留めアイコンの大きさ", s.xpIconSizeDp, 18f..44f, format = { "${it.toInt()}dp" }) { v -> u { it.copy(xpIconSizeDp = v) } }
+
+    SectionHeader("スタートメニュー")
+    SwitchSetting("上にユーザー名の欄を出す", s.xpMenuShowUser) { v -> u { it.copy(xpMenuShowUser = v) } }
+    if (s.xpMenuShowUser) {
+        SwitchSetting("ユーザーの絵をこのアプリのアイコンにする", s.xpMenuUserAppIcon) { v -> u { it.copy(xpMenuUserAppIcon = v) } }
+    }
+    SwitchSetting("ピン留めしたアプリを上に出す", s.xpMenuShowPinned, "ドックに追加したアプリを、スタートメニューの左上にも太字で並べます") { v -> u { it.copy(xpMenuShowPinned = v) } }
+    SwitchSetting("よく使うアプリを出す", s.xpMenuShowFrequent) { v -> u { it.copy(xpMenuShowFrequent = v) } }
+    if (s.xpMenuShowFrequent) {
+        SliderSetting("よく使うアプリの数", s.xpMenuFrequentCount.toFloat(), 1f..16f, format = { "${it.toInt()}個" }) { v -> u { it.copy(xpMenuFrequentCount = v.toInt()) } }
+    }
+    SliderSetting("メニューの高さ", s.xpMenuHeightDp, 220f..600f, format = { "${it.toInt()}dp" }) { v -> u { it.copy(xpMenuHeightDp = v) } }
+    SwitchSetting("下にロック・電源ボタンを出す", s.xpMenuShowPower) { v -> u { it.copy(xpMenuShowPower = v) } }
+    RetroLabel("右側に並べるもの（ON にしたものが上からこの順で並びます。全部 OFF なら右側を消して広く使います）", size = 11.sp, color = p.text.copy(alpha = 0.6f), maxLines = 3)
+    val menuOrder = s.xpMenuItems + XpMenuItem.entries.filter { it !in s.xpMenuItems }
+    menuOrder.forEach { item ->
+        val on = item in s.xpMenuItems
+        val i = s.xpMenuItems.indexOf(item)
+        Row(Modifier.fillMaxWidth().padding(vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
+            Box(Modifier.weight(1f)) {
+                SwitchSetting(item.label, on) { v -> u { it.copy(xpMenuItems = if (v) it.xpMenuItems + item else it.xpMenuItems - item) } }
+            }
+            if (on) {
+                RetroButton("▲", { u { it.copy(xpMenuItems = AppOrder.move(it.xpMenuItems, i, i - 1)) } }, color = p.cyan, enabled = i > 0)
+                Spacer(Modifier.width(4.dp))
+                RetroButton("▼", { u { it.copy(xpMenuItems = AppOrder.move(it.xpMenuItems, i, i + 1)) } }, color = p.cyan, enabled = i < s.xpMenuItems.lastIndex)
+            }
+        }
+    }
     Spacer(Modifier.height(6.dp))
     RetroLabel("スタートメニューに出す名前", size = 12.sp, color = p.cyan)
     RetroTextField(s.xpUserName, { v -> u { it.copy(xpUserName = v.take(24)) } }, "ユーザー", Modifier.fillMaxWidth())

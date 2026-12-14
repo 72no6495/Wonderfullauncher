@@ -73,4 +73,18 @@ class LookAndDockTest {
         assertEquals(0L, old.dockColor)
         assertEquals(XpTheme.BLUE, old.xpTheme)
     }
+
+    @Test
+    fun startButtonAndMenuDefaultsAndClamps() {
+        val old = LauncherSettings()
+        assertEquals(StartShape.XP, old.xpStartShape)
+        assertEquals(0L, old.xpStartColor)
+        assertEquals(XpMenuItem.entries.toList(), old.xpMenuItems)
+        assertFalse(old.dockFillBottom)
+        val d = BackupCodec.decode("""{"settings":{"xpMenuFrequentCount":99,"xpMenuHeightDp":5,"xpMenuItems":["FOLDERS","FOLDERS","SEARCH"],"xpStartShape":"ORB"}}""")
+        assertEquals(16, d.settings.xpMenuFrequentCount)
+        assertEquals(220f, d.settings.xpMenuHeightDp)
+        assertEquals(listOf(XpMenuItem.FOLDERS, XpMenuItem.SEARCH), d.settings.xpMenuItems)
+        assertEquals(StartShape.ORB, d.settings.xpStartShape)
+    }
 }
