@@ -452,8 +452,15 @@ fun HomeScreen(vm: LauncherViewModel, onAddSystemWidget: AddSystemWidget) {
                 )
             }
             PanelHost(panel == Panel.RECENT, s, origin) {
+                // 新しく入れた順（インストール日時。ショートカットは追加した日時）
+                val installedItems = remember(apps, data.hiddenApps, s.recentCount) {
+                    apps.filter { it.key !in data.hiddenApps && it.installTime > 0 }
+                        .sortedByDescending { it.installTime }
+                        .take(s.recentCount.coerceAtLeast(20))
+                        .map { RecentItem(it, it.installTime) }
+                }
                 RecentPanel(
-                    s, recent, todayTop, icons,
+                    s, recent, todayTop, installedItems, icons,
                     onTab = { vm.setRecentTab(it) },
                     onLaunch = launchFromPanel,
                     onMenu = { vm.showMenu(it) },

@@ -179,6 +179,8 @@ class MainActivity : ComponentActivity() {
     override fun onResume() {
         super.onResume()
         atHome = true
+        // 裏にいる間にアプリが入った・消えたのに知らせが来ないことがあるので、変わっていれば一覧を作り直す
+        vm.checkAppChanges()
         // 「他のアプリに重ねて表示」を許可して戻ってきた時などに合わせる
         CylinderService.sync(this)
         // PayPay などのために OFF にしたユーザー補助を、できれば ON に戻す

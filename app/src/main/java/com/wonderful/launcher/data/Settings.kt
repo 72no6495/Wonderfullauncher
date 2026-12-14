@@ -569,6 +569,8 @@ data class PinnedShortcut(
     val label: String,
     /** アプリ内に保存したアイコンのファイル名 */
     val icon: String = "",
+    /** 追加した日時（「新しく入れた」に並べるため） */
+    val addedAt: Long = 0L,
 )
 
 /**
@@ -651,6 +653,7 @@ data class CylinderConfig(
 enum class RecentTab(val label: String) {
     RECENT("最近"),
     TODAY("今日よく使う"),
+    INSTALLED("新しく入れた"),
 }
 
 enum class RecentSource(val label: String) {

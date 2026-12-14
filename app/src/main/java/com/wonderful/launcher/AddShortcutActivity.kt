@@ -145,15 +145,16 @@ class AddShortcutActivity : ComponentActivity() {
                 } ?: ""
             }
             store.update { d ->
-                val sc = PinnedShortcut(key, info.`package`, info.id, serial, name, file)
+                val sc = PinnedShortcut(key, info.`package`, info.id, serial, name, file, addedAt = System.currentTimeMillis())
                 d.copy(
                     pinnedShortcuts = d.pinnedShortcuts.filter { it.key != key } + sc,
-                    sphereApps = if (toSphere && key !in d.sphereApps) d.sphereApps + key else d.sphereApps,
+                    // 球体の表示数の上限で後ろが切れても見えるよう、先頭に入れる
+                    sphereApps = if (toSphere) listOf(key) + (d.sphereApps - key) else d.sphereApps,
                     dockApps = if (toDock && key !in d.dockApps) (d.dockApps + key).takeLast(com.wonderful.launcher.ui.LauncherViewModel.DOCK_MAX) else d.dockApps,
                 )
             }
             withContext(Dispatchers.IO) { store.flush() }
-            Toast.makeText(this@AddShortcutActivity, "「$name」を追加しました", Toast.LENGTH_SHORT).show()
+            Toast.makeText(this@AddShortcutActivity, "「$name」を追加しました（最近 →「新しく入れた」にも出ます）", Toast.LENGTH_LONG).show()
             finish()
         }
     }

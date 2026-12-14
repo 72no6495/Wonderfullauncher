@@ -384,6 +384,9 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    /** ホーム画面に戻った時：アプリが入った・消えたのに一覧が古いままにならないように */
+    fun checkAppChanges() = repo.checkForChanges()
+
     fun refreshRecent() {
         viewModelScope.launch(Dispatchers.IO) {
             val d = data.value

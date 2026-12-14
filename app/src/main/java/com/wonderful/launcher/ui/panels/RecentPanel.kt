@@ -53,6 +53,7 @@ fun RecentPanel(
     settings: LauncherSettings,
     recentItems: List<RecentItem>,
     todayItems: List<RecentItem>,
+    installedItems: List<RecentItem>,
     icons: Map<String, ImageBitmap>,
     onTab: (RecentTab) -> Unit,
     onLaunch: (AppInfo) -> Unit,
@@ -68,18 +69,27 @@ fun RecentPanel(
     // 選んだタブは設定に保存されるので、閉じても次に開いた時に同じタブ
     val tab = settings.recentTab
     val today = tab == RecentTab.TODAY
-    val items = if (today) todayItems else recentItems
+    val installed = tab == RecentTab.INSTALLED
+    val items = when (tab) {
+        RecentTab.TODAY -> todayItems
+        RecentTab.INSTALLED -> installedItems
+        RecentTab.RECENT -> recentItems
+    }
 
-    RetroWindow(if (today) "TODAY.LOG" else "RECENT.LOG", onClose, modifier) {
+    RetroWindow(if (today) "TODAY.LOG" else if (installed) "INSTALL.LOG" else "RECENT.LOG", onClose, modifier) {
         Row(
             Modifier.fillMaxWidth().padding(start = 12.dp, end = 12.dp, top = 12.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             RecentTab.entries.forEach { t ->
-                RetroButton(t.label, { onTab(t) }, Modifier.weight(1f), color = if (t == RecentTab.TODAY) p.yellow else p.cyan, filled = t == tab)
+                RetroButton(
+                    t.label, { onTab(t) }, Modifier.weight(1f),
+                    color = when (t) { RecentTab.TODAY -> p.yellow; RecentTab.INSTALLED -> p.mint; else -> p.cyan },
+                    filled = t == tab,
+                )
             }
         }
-        Row(Modifier.fillMaxWidth().padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
+        if (!installed) Row(Modifier.fillMaxWidth().padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
             RetroLabel(
                 "SOURCE: " + if (settings.recentSource == RecentSource.SYSTEM) "SYSTEM" else "LAUNCHER",
                 color = p.cyan, size = 11.sp, modifier = Modifier.weight(1f),
@@ -88,16 +98,18 @@ fun RecentPanel(
                 RetroButton("履歴を消去", onClear, color = p.pink)
             }
         }
-        if (needsPermission) {
+        if (installed) Spacer(Modifier.size(10.dp))
+        if (needsPermission && !installed) {
             Column(Modifier.fillMaxWidth().padding(16.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                 RetroLabel("システム履歴を使うには「使用状況へのアクセス」の許可が必要です", maxLines = 3)
                 Spacer(Modifier.size(10.dp))
                 RetroButton("許可する", { SystemActions.openUsageAccessSettings(context) }, color = p.yellow, filled = true)
             }
         }
-        if (items.isEmpty() && !needsPermission) {
+        if (items.isEmpty() && (!needsPermission || installed)) {
             EmptyMessage(
-                if (today) "今日はまだアプリを起動していません\nスフィアからアプリを起動してみよう"
+                if (installed) "アプリがありません"
+                else if (today) "今日はまだアプリを起動していません\nスフィアからアプリを起動してみよう"
                 else "まだ履歴がありません\nスフィアからアプリを起動してみよう",
             )
         }
@@ -145,7 +157,13 @@ fun RecentPanel(
                     Spacer(Modifier.width(12.dp))
                     Column(Modifier.weight(1f)) {
                         RetroLabel(item.app.label, size = 15.sp)
-                        if (today) {
+                        if (installed) {
+                            RetroLabel(
+                                (if (item.app.shortcutId != null) "追加: " else "インストール: ") +
+                                    DateUtils.getRelativeTimeSpanString(item.time, System.currentTimeMillis(), DateUtils.MINUTE_IN_MILLIS),
+                                size = 11.sp, color = p.mint,
+                            )
+                        } else if (today) {
                             RetroLabel("今日 ${item.count} 回", size = 11.sp, color = p.yellow)
                         } else if (settings.recentShowTime) {
                             RetroLabel(
@@ -154,7 +172,7 @@ fun RecentPanel(
                             )
                         }
                     }
-                    if (settings.recentSource == RecentSource.LAUNCHER && !today) {
+                    if (settings.recentSource == RecentSource.LAUNCHER && !today && !installed) {
                         RetroLabel(
                             "✕", color = p.pink, size = 18.sp,
                             modifier = Modifier
