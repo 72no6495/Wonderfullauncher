@@ -25,6 +25,7 @@ import com.wonderful.launcher.data.AppInfo
 import com.wonderful.launcher.data.LauncherSettings
 import com.wonderful.launcher.data.PAYPAY_PACKAGE
 import com.wonderful.launcher.system.A11yGuard
+import com.wonderful.launcher.system.ShizukuGrant
 import com.wonderful.launcher.ui.components.AppIcon
 import com.wonderful.launcher.ui.components.RetroButton
 import com.wonderful.launcher.ui.components.RetroLabel
@@ -97,6 +98,25 @@ fun A11yPauseSettings(
         size = 12.sp, color = if (canWrite) p.mint else p.yellow, maxLines = 4,
     )
     if (!canWrite) {
+        // Shizuku があれば、パソコンを使わずにボタン 1 つで許可できる
+        var busy by remember { mutableStateOf(false) }
+        RetroButton(
+            if (busy) "Shizuku で許可しています…" else "Shizuku で許可する",
+            {
+                if (!busy) {
+                    busy = true
+                    ShizukuGrant.grant(context) { ok, msg ->
+                        busy = false
+                        canWrite = A11yGuard.canWriteSecure(context)
+                        Toast.makeText(context, msg, Toast.LENGTH_LONG).show()
+                        // Shizuku が止まっていたら、起動しやすいように Shizuku を開く
+                        if (!ok && ShizukuGrant.installed(context) && msg.contains("動いていません")) ShizukuGrant.openShizuku(context)
+                    }
+                }
+            },
+            Modifier.fillMaxWidth(), color = p.mint, filled = true, enabled = !busy,
+        )
+        RetroLabel("Shizuku が無い時は、パソコンから次のコマンドを 1 回だけ実行してください", size = 11.sp, color = p.text.copy(alpha = 0.6f), maxLines = 2)
         val cmd = A11yGuard.grantCommand(context)
         RetroLabel(cmd, size = 11.sp, color = p.cyan, maxLines = 3)
         RetroButton("コマンドをコピー", {

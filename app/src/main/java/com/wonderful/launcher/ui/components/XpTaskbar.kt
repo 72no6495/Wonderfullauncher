@@ -58,6 +58,22 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.painterResource
 import com.wonderful.launcher.R
 import com.wonderful.launcher.data.AppInfo
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.offset
+import kotlinx.coroutines.launch
+import com.wonderful.launcher.data.AppIndex
+import com.wonderful.launcher.ui.panels.matchScore
+import com.wonderful.launcher.ui.panels.normalizeForSearch
 import com.wonderful.launcher.data.LauncherSettings
 import com.wonderful.launcher.data.TrayItem
 import com.wonderful.launcher.data.DockPosition
@@ -368,6 +384,13 @@ private fun StartMenu(
     onAction: (XpMenuAction) -> Unit,
 ) {
     var all by remember { mutableStateOf(false) }
+    // スタートメニュー専用の検索（入力すると左側が検索結果になる）
+    var query by remember { mutableStateOf("") }
+    val q = normalizeForSearch(query.trim())
+    val results = remember(q, allApps) {
+        if (q.isEmpty()) emptyList()
+        else allApps.map { it to matchScore(it, q, false) }.filter { it.second > 0 }.sortedByDescending { it.second }.map { it.first }
+    }
     val xp = LocalXp.current
     BoxWithConstraints {
         val width = minOf(maxWidth * 0.94f, 380.dp)
@@ -402,7 +425,15 @@ private fun StartMenu(
             Row(Modifier.fillMaxWidth().height(s.xpMenuHeightDp.dp)) {
                 // 左：ピン留め・よく使うアプリ / すべてのプログラム
                 Column(Modifier.weight(1.1f).fillMaxHeight().background(Color.White)) {
-                    if (!all) {
+                    if (q.isNotEmpty()) {
+                        if (results.isEmpty()) {
+                            Text("見つかりません", style = TextStyle(color = Color(0xFF666666), fontSize = 13.sp), modifier = Modifier.padding(12.dp))
+                        } else {
+                            LazyColumn(Modifier.weight(1f)) {
+                                items(results, key = { "q/" + it.key }) { app -> MenuApp(app, icons[app.key], onLaunch, onLongPress, small = true) }
+                            }
+                        }
+                    } else if (!all) {
                         val pin = if (s.xpMenuShowPinned) pinned else emptyList()
                         val freq = if (s.xpMenuShowFrequent) frequent.filter { f -> pin.none { it.key == f.key } } else emptyList()
                         LazyColumn(Modifier.weight(1f)) {
@@ -416,9 +447,7 @@ private fun StartMenu(
                         MenuLink("すべてのプログラム ▶", bold = true) { all = true }
                     } else {
                         MenuLink("◀ 戻る", bold = true) { all = false }
-                        LazyColumn(Modifier.weight(1f)) {
-                            items(allApps, key = { it.key }) { app -> MenuApp(app, icons[app.key], onLaunch, onLongPress, small = true) }
-                        }
+                        AllPrograms(allApps, icons, onLaunch, onLongPress, xp.menuTop, Modifier.weight(1f))
                     }
                 }
                 // 右：ランチャーの機能（設定で選んだものを、選んだ順に）
@@ -442,6 +471,40 @@ private fun StartMenu(
                     }
                 }
             }
+            // 検索欄：入力すると左側に結果。決定キーでいちばん上を起動
+            Row(
+                Modifier.fillMaxWidth().background(Color(0xFFF3F6FB)).padding(horizontal = 8.dp, vertical = 6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                BasicTextField(
+                    value = query,
+                    onValueChange = { query = it },
+                    singleLine = true,
+                    textStyle = TextStyle(color = Color(0xFF1A1A1A), fontSize = 14.sp),
+                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Go),
+                    keyboardActions = KeyboardActions(onGo = { results.firstOrNull()?.let(onLaunch) }),
+                    modifier = Modifier.weight(1f),
+                    decorationBox = { inner ->
+                        Row(
+                            Modifier.fillMaxWidth().clip(RoundedCornerShape(4.dp)).background(Color.White)
+                                .border(1.dp, xp.menuBorder.copy(alpha = 0.5f), RoundedCornerShape(4.dp))
+                                .padding(horizontal = 10.dp, vertical = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Box(Modifier.weight(1f)) {
+                                if (query.isEmpty()) Text("アプリを検索", style = TextStyle(color = Color(0xFF8A8A8A), fontSize = 14.sp, fontStyle = FontStyle.Italic))
+                                inner()
+                            }
+                            if (query.isNotEmpty()) {
+                                Text(
+                                    "✕", style = TextStyle(color = Color(0xFF666666), fontSize = 14.sp),
+                                    modifier = Modifier.clip(CircleShape).clickable { query = "" }.padding(horizontal = 6.dp),
+                                )
+                            }
+                        }
+                    },
+                )
+            }
             // 下：ロック・電源
             if (s.xpMenuShowPower) Row(
                 Modifier.fillMaxWidth().background(Brush.verticalGradient(listOf(xp.menuBottom, xp.menuTop))).padding(8.dp),
@@ -451,6 +514,94 @@ private fun StartMenu(
                 PowerButton("ロック", Color(0xFFF0A020)) { onAction(XpMenuAction.LOCK) }
                 Spacer(Modifier.width(14.dp))
                 PowerButton("電源", Color(0xFFE0402A)) { onAction(XpMenuAction.POWER) }
+            }
+        }
+    }
+}
+
+/**
+ * すべてのプログラム：頭文字（# A〜Z あ〜わ 漢）ごとに見出しを付けて並べ、
+ * 左の点をさわると（なぞると）その見出しまで飛ぶ
+ */
+@Composable
+private fun AllPrograms(
+    apps: List<AppInfo>,
+    icons: Map<String, ImageBitmap>,
+    onLaunch: (AppInfo) -> Unit,
+    onLongPress: (AppInfo) -> Unit,
+    accent: Color,
+    modifier: Modifier,
+) {
+    val groups = remember(apps) { AppIndex.group(apps) { it.label } }
+    // 見出しが一覧の何番目にあるか
+    val headerAt = remember(groups) {
+        var i = 0
+        groups.map { (sec, list) -> (sec to i).also { i += 1 + list.size } }
+    }
+    val listState = rememberLazyListState()
+    val scope = rememberCoroutineScope()
+    var touching by remember { mutableStateOf<AppIndex.Section?>(null) }
+    var touchY by remember { mutableStateOf(0f) }
+    // いま一番上に見えている見出し
+    val current by remember(headerAt) {
+        derivedStateOf { headerAt.lastOrNull { it.second <= listState.firstVisibleItemIndex }?.first }
+    }
+    Row(modifier.fillMaxWidth()) {
+        // 左の点（見出しの数だけ）
+        Box(
+            Modifier.width(22.dp).fillMaxHeight().pointerInput(headerAt) {
+                fun pick(y: Float) {
+                    if (headerAt.isEmpty()) return
+                    val i = (y / size.height * headerAt.size).toInt().coerceIn(0, headerAt.lastIndex)
+                    val (sec, at) = headerAt[i]
+                    touchY = y
+                    if (sec != touching) {
+                        touching = sec
+                        scope.launch { listState.scrollToItem(at) }
+                    }
+                }
+                awaitEachGesture {
+                    val down = awaitFirstDown()
+                    pick(down.position.y)
+                    down.consume()
+                    while (true) {
+                        val ch = awaitPointerEvent().changes.firstOrNull { it.id == down.id } ?: break
+                        if (!ch.pressed) break
+                        pick(ch.position.y)
+                        ch.consume()
+                    }
+                    touching = null
+                }
+            },
+        ) {
+            Column(Modifier.fillMaxSize().padding(vertical = 4.dp), verticalArrangement = Arrangement.SpaceEvenly, horizontalAlignment = Alignment.CenterHorizontally) {
+                headerAt.forEach { (sec, _) ->
+                    val on = sec == (touching ?: current)
+                    Box(Modifier.size(if (on) 8.dp else 5.dp).clip(CircleShape).background(if (on) accent else accent.copy(alpha = 0.45f)))
+                }
+            }
+        }
+        Box(Modifier.weight(1f).fillMaxHeight()) {
+            LazyColumn(Modifier.fillMaxSize(), state = listState) {
+                groups.forEach { (sec, list) ->
+                    item(key = "h/" + sec.label) {
+                        Text(
+                            sec.label,
+                            style = TextStyle(color = accent, fontSize = 13.sp, fontWeight = FontWeight.Bold),
+                            modifier = Modifier.fillMaxWidth().background(Color(0xFFF1F4FA)).padding(horizontal = 8.dp, vertical = 3.dp),
+                        )
+                    }
+                    items(list, key = { it.key }) { app -> MenuApp(app, icons[app.key], onLaunch, onLongPress, small = true) }
+                }
+            }
+            // なぞっている間は、いまの見出しを大きく出す
+            touching?.let { sec ->
+                val d = LocalDensity.current
+                Box(
+                    Modifier.offset { IntOffset(with(d) { 8.dp.roundToPx() }, (touchY - with(d) { 22.dp.toPx() }).toInt().coerceAtLeast(0)) }
+                        .size(44.dp).clip(RoundedCornerShape(10.dp)).background(accent),
+                    contentAlignment = Alignment.Center,
+                ) { Text(sec.label, style = TextStyle(color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Bold)) }
             }
         }
     }
