@@ -253,6 +253,7 @@ fun SphereView(
                         withFrameNanos { }
                     }
                 }
+                SphereCommand.Reset -> engine.reset()
                 SphereCommand.LaunchFront -> {
                     val i = engine.frontIndex()
                     if (i >= 0) {
@@ -721,4 +722,6 @@ sealed interface SphereCommand {
     data class Rotate(val dx: Float, val dy: Float) : SphereCommand
     /** A ボタン：手前のアイコンを起動 */
     data object LaunchFront : SphereCommand
+    /** 回転を元に戻す */
+    data object Reset : SphereCommand
 }

@@ -19,6 +19,9 @@ class PadCommandMatcher {
     /** ホットキー中に押されたボタンの「離した」も飲み込むため */
     private val swallowUp = HashSet<Int>()
 
+    /** テスト画面用：ホットキーを押しているか・押しながら入れた並び・コマンドの途中の並び */
+    fun snapshot(): Triple<Boolean, List<Int>, List<Int>> = Triple(holding, held.toList(), recent.toList())
+
     fun reset() {
         holding = false
         held.clear()
@@ -72,5 +75,32 @@ class PadCommandMatcher {
         }
 
         fun describe(keys: List<Int>): String = keys.joinToString(" ") { keyName(it) }
+
+        /** このボタンにホーム画面で割り当てられている動作 */
+        fun homeActionFor(cfg: ControllerConfig, code: Int): HomePadAction? =
+            cfg.homeKeys.entries.firstOrNull { code in it.value }?.key
+
+        /**
+         * 動作にボタンを割り当てる（null なら割り当てを外す）。
+         * そのボタンがほかの動作に使われていたら、そちらからは外す（1 つのボタンは 1 つの動作だけ）
+         */
+        fun assign(keys: Map<HomePadAction, List<Int>>, action: HomePadAction, code: Int?): Map<HomePadAction, List<Int>> {
+            val cleared = if (code == null) keys else keys.mapValues { (_, v) -> v - code }
+            return cleared + (action to listOfNotNull(code))
+        }
+
+        /**
+         * 保存された割り当てに無い動作（新しく増えた動作など）に初期の割り当てを足す。
+         * ただし、もうほかの動作に使っているボタンは足さない
+         */
+        fun fillHomeKeys(keys: Map<HomePadAction, List<Int>>): Map<HomePadAction, List<Int>> {
+            val used = keys.values.flatten().toMutableSet()
+            val out = LinkedHashMap<HomePadAction, List<Int>>()
+            for (a in HomePadAction.entries) {
+                val v = keys[a] ?: DEFAULT_HOME_KEYS[a].orEmpty().filter { it !in used }.also { used += it }
+                out[a] = v.distinct()
+            }
+            return out
+        }
     }
 }

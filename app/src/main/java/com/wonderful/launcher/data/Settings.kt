@@ -598,6 +598,52 @@ data class ControllerConfig(
     val commandGapMs: Int = 1200,
     /** 実行した時に名前を出す・振動する */
     val feedback: Boolean = true,
+    /** ホーム画面のボタンの割り当て（動作 → ボタンのキーコード） */
+    val homeKeys: Map<HomePadAction, List<Int>> = DEFAULT_HOME_KEYS,
+    /** 十字キー 1 回で回す量（アイコン何個分か）と、スティックで回す速さ（倍） */
+    val dpadStep: Float = 1f,
+    val stickSpeed: Float = 1f,
+    /** 回す向きを逆にする（左右・上下） */
+    val invertX: Boolean = false,
+    val invertY: Boolean = false,
+)
+
+/** コントローラーでホーム画面にできること */
+enum class HomePadAction(val label: String) {
+    ROTATE_LEFT("球体を左へ回す"),
+    ROTATE_RIGHT("球体を右へ回す"),
+    ROTATE_UP("球体を上へ回す"),
+    ROTATE_DOWN("球体を下へ回す"),
+    LAUNCH("手前のアプリを起動"),
+    SPIN_LEFT("大きく左へ回す"),
+    SPIN_RIGHT("大きく右へ回す"),
+    RESET("回転を元に戻す"),
+    SEARCH("検索を開く"),
+    FOLDERS("フォルダを開く"),
+    RECENT("最近を開く"),
+    WIDGETS("ウィジェットを開く"),
+    SETTINGS("設定を開く"),
+    CYLINDER("シリンダーメニューを出す"),
+    NOTIFICATIONS("通知を出す"),
+}
+
+/** ホーム画面のボタンの初期の割り当て（Android のゲームパッドのキーコード） */
+val DEFAULT_HOME_KEYS: Map<HomePadAction, List<Int>> = mapOf(
+    HomePadAction.ROTATE_LEFT to listOf(21),
+    HomePadAction.ROTATE_RIGHT to listOf(22),
+    HomePadAction.ROTATE_UP to listOf(19),
+    HomePadAction.ROTATE_DOWN to listOf(20),
+    HomePadAction.LAUNCH to listOf(96, 23, 66),
+    HomePadAction.SPIN_LEFT to listOf(104),
+    HomePadAction.SPIN_RIGHT to listOf(105),
+    HomePadAction.RESET to emptyList(),
+    HomePadAction.SEARCH to listOf(99),
+    HomePadAction.FOLDERS to listOf(100),
+    HomePadAction.RECENT to listOf(102),
+    HomePadAction.WIDGETS to listOf(103),
+    HomePadAction.SETTINGS to listOf(108),
+    HomePadAction.CYLINDER to emptyList(),
+    HomePadAction.NOTIFICATIONS to emptyList(),
 )
 
 /** シリンダーメニューに置ける数 */

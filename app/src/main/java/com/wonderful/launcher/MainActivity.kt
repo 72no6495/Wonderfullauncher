@@ -4,6 +4,7 @@ import android.app.Activity
 import android.appwidget.AppWidgetManager
 import android.appwidget.AppWidgetProviderInfo
 import android.content.Intent
+import com.wonderful.launcher.data.HomePadAction
 import com.wonderful.launcher.ui.sphere.SphereCommand
 import com.wonderful.launcher.system.LauncherAccessibilityService
 import com.wonderful.launcher.system.ControllerHub
@@ -91,6 +92,11 @@ class MainActivity : ComponentActivity() {
     // ─────────────────────────────────────────────
 
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        // テスト画面：どのボタンが届いたかを見せる（コントローラーのボタンはここで止める）
+        ControllerHub.tester?.let { t ->
+            t(event)
+            if (ControllerHub.isPad(event)) return true
+        }
         if (ControllerHub.isPad(event)) {
             // 設定画面でボタンを登録している
             ControllerHub.capture?.let { cb ->
@@ -104,38 +110,42 @@ class MainActivity : ComponentActivity() {
         return super.dispatchKeyEvent(event)
     }
 
-    /** ホーム画面では十字キーで球体を回し、A で起動、X/Y/L/R/START でパネルを開く */
+    /** ホーム画面のコントローラー操作（ボタンの割り当ては 設定 → コントローラー で変えられる） */
     private fun handleHomeNav(e: KeyEvent): Boolean {
-        if (inPetMode || !vm.data.value.settings.controller.homeNav) return false
+        val cfg = vm.data.value.settings.controller
+        if (inPetMode || !cfg.homeNav) return false
         // パネルやメニューが開いている時は、十字キーで項目を移動・A で決定・B で戻る（Android の標準の動き）
         if (vm.panel.value != Panel.NONE || vm.menuApp.value != null || vm.overlayOpen) return false
         val down = e.action == KeyEvent.ACTION_DOWN
         val first = down && e.repeatCount == 0
+        val sx = if (cfg.invertX) -1f else 1f
+        val sy = if (cfg.invertY) -1f else 1f
         fun rotate(dx: Float, dy: Float): Boolean {
-            if (down) vm.sphereCommands.tryEmit(SphereCommand.Rotate(dx, dy))
+            if (down) vm.sphereCommands.tryEmit(SphereCommand.Rotate(dx * sx * cfg.dpadStep, dy * sy * cfg.dpadStep))
             return true
         }
         fun once(action: () -> Unit): Boolean {
             if (first) action()
             return true
         }
-        return when (e.keyCode) {
-            KeyEvent.KEYCODE_DPAD_LEFT -> rotate(1f, 0f)
-            KeyEvent.KEYCODE_DPAD_RIGHT -> rotate(-1f, 0f)
-            KeyEvent.KEYCODE_DPAD_UP -> rotate(0f, 1f)
-            KeyEvent.KEYCODE_DPAD_DOWN -> rotate(0f, -1f)
-            KeyEvent.KEYCODE_BUTTON_A, KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER ->
-                once { vm.sphereCommands.tryEmit(SphereCommand.LaunchFront) }
-            KeyEvent.KEYCODE_BUTTON_X -> once { vm.openPanel(Panel.SEARCH) }
-            KeyEvent.KEYCODE_BUTTON_Y -> once { vm.openPanel(Panel.FOLDERS) }
-            KeyEvent.KEYCODE_BUTTON_L1 -> once { vm.openPanel(Panel.RECENT) }
-            KeyEvent.KEYCODE_BUTTON_R1 -> once { vm.openPanel(Panel.WIDGETS) }
-            KeyEvent.KEYCODE_BUTTON_START -> once { vm.openPanel(Panel.SETTINGS) }
-            KeyEvent.KEYCODE_BUTTON_L2 -> rotate(3f, 0f)
-            KeyEvent.KEYCODE_BUTTON_R2 -> rotate(-3f, 0f)
-            // B はホームでは何もしない（戻る先がない）
-            KeyEvent.KEYCODE_BUTTON_B -> true
-            else -> false
+        return when (com.wonderful.launcher.data.PadCommandMatcher.homeActionFor(cfg, e.keyCode)) {
+            HomePadAction.ROTATE_LEFT -> rotate(1f, 0f)
+            HomePadAction.ROTATE_RIGHT -> rotate(-1f, 0f)
+            HomePadAction.ROTATE_UP -> rotate(0f, 1f)
+            HomePadAction.ROTATE_DOWN -> rotate(0f, -1f)
+            HomePadAction.SPIN_LEFT -> rotate(3f, 0f)
+            HomePadAction.SPIN_RIGHT -> rotate(-3f, 0f)
+            HomePadAction.LAUNCH -> once { vm.sphereCommands.tryEmit(SphereCommand.LaunchFront) }
+            HomePadAction.RESET -> once { vm.sphereCommands.tryEmit(SphereCommand.Reset) }
+            HomePadAction.SEARCH -> once { vm.openPanel(Panel.SEARCH) }
+            HomePadAction.FOLDERS -> once { vm.openPanel(Panel.FOLDERS) }
+            HomePadAction.RECENT -> once { vm.openPanel(Panel.RECENT) }
+            HomePadAction.WIDGETS -> once { vm.openPanel(Panel.WIDGETS) }
+            HomePadAction.SETTINGS -> once { vm.openPanel(Panel.SETTINGS) }
+            HomePadAction.CYLINDER -> once { CylinderService.showNow(this) }
+            HomePadAction.NOTIFICATIONS -> once { com.wonderful.launcher.data.SystemActions.expandNotifications(this) }
+            // 何も割り当てていない B はホームでは何もしない（戻る先がない）
+            null -> e.keyCode == KeyEvent.KEYCODE_BUTTON_B
         }
     }
 
@@ -144,17 +154,25 @@ class MainActivity : ComponentActivity() {
 
     override fun dispatchGenericMotionEvent(ev: MotionEvent): Boolean {
         val joystick = ev.isFromSource(InputDevice.SOURCE_JOYSTICK) && ev.action == MotionEvent.ACTION_MOVE
-        if (joystick && !inPetMode && vm.data.value.settings.controller.homeNav &&
+        // テスト画面：スティックの傾きを見せる
+        ControllerHub.motionTester?.let { t ->
+            if (joystick) { t(ev); return true }
+        }
+        val cfg = vm.data.value.settings.controller
+        if (joystick && !inPetMode && cfg.homeNav &&
             vm.panel.value == Panel.NONE && vm.menuApp.value == null && !vm.overlayOpen
         ) {
             fun dead(v: Float) = if (kotlin.math.abs(v) < 0.2f) 0f else v
-            vm.stick.value = dead(ev.getAxisValue(MotionEvent.AXIS_X)) to dead(ev.getAxisValue(MotionEvent.AXIS_Y))
+            val sx = (if (cfg.invertX) -1f else 1f) * cfg.stickSpeed
+            val sy = (if (cfg.invertY) -1f else 1f) * cfg.stickSpeed
+            vm.stick.value = dead(ev.getAxisValue(MotionEvent.AXIS_X)) * sx to dead(ev.getAxisValue(MotionEvent.AXIS_Y)) * sy
             val hx = ev.getAxisValue(MotionEvent.AXIS_HAT_X).let { if (it > 0.5f) 1 else if (it < -0.5f) -1 else 0 }
             val hy = ev.getAxisValue(MotionEvent.AXIS_HAT_Y).let { if (it > 0.5f) 1 else if (it < -0.5f) -1 else 0 }
             if ((hx to hy) != hat) {
-                // 押した瞬間だけ 1 つ分回す
-                if (hx != 0 && hx != hat.first) vm.sphereCommands.tryEmit(SphereCommand.Rotate(-hx.toFloat(), 0f))
-                if (hy != 0 && hy != hat.second) vm.sphereCommands.tryEmit(SphereCommand.Rotate(0f, -hy.toFloat()))
+                // ハット（十字キー）は押した瞬間だけ、十字キーの割り当てと同じに動かす
+                fun press(code: Int) = handleHomeNav(KeyEvent(KeyEvent.ACTION_DOWN, code))
+                if (hx != 0 && hx != hat.first) press(if (hx > 0) KeyEvent.KEYCODE_DPAD_RIGHT else KeyEvent.KEYCODE_DPAD_LEFT)
+                if (hy != 0 && hy != hat.second) press(if (hy > 0) KeyEvent.KEYCODE_DPAD_DOWN else KeyEvent.KEYCODE_DPAD_UP)
                 hat = hx to hy
             }
             return true

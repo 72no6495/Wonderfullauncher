@@ -87,4 +87,42 @@ class PadCommandTest {
         assertTrue(d.settings.controller.homeNav)
         assertFalse(LauncherSettings().controller.commands)
     }
+
+    @Test
+    fun homeKeyAssignmentMovesKeys() {
+        val cfg = ControllerConfig()
+        assertEquals(HomePadAction.LAUNCH, PadCommandMatcher.homeActionFor(cfg, 96))
+        assertNull(PadCommandMatcher.homeActionFor(cfg, 97))
+        // A をシリンダーに割り当てると、起動からは外れる
+        val k = PadCommandMatcher.assign(cfg.homeKeys, HomePadAction.CYLINDER, 96)
+        assertEquals(listOf(96), k[HomePadAction.CYLINDER])
+        assertEquals(listOf(23, 66), k[HomePadAction.LAUNCH])
+        // 外す
+        assertEquals(emptyList<Int>(), PadCommandMatcher.assign(k, HomePadAction.CYLINDER, null)[HomePadAction.CYLINDER])
+    }
+
+    @Test
+    fun missingActionsGetDefaultsWithoutStealingKeys() {
+        // 古い保存データ：検索だけが B に変えてある（X は空き、Y はフォルダ）
+        val saved = mapOf(HomePadAction.SEARCH to listOf(97), HomePadAction.LAUNCH to listOf(99))
+        val filled = PadCommandMatcher.fillHomeKeys(saved)
+        assertEquals(HomePadAction.entries.toSet(), filled.keys)
+        assertEquals(listOf(97), filled[HomePadAction.SEARCH])
+        assertEquals(listOf(99), filled[HomePadAction.LAUNCH])
+        assertEquals(listOf(100), filled[HomePadAction.FOLDERS])
+        val d = BackupCodec.decode("""{"settings":{"controller":{"dpadStep":9,"stickSpeed":0}}}""")
+        assertEquals(3f, d.settings.controller.dpadStep)
+        assertEquals(0.2f, d.settings.controller.stickSpeed)
+        assertEquals(DEFAULT_HOME_KEYS, d.settings.controller.homeKeys)
+    }
+
+    @Test
+    fun snapshotShowsProgress() {
+        val m = PadCommandMatcher()
+        m.onKey(109, true, 0, 0, cfg, emptyList())
+        m.onKey(96, true, 0, 1, cfg, emptyList())
+        val (holding, held, _) = m.snapshot()
+        assertTrue(holding)
+        assertEquals(listOf(96), held)
+    }
 }

@@ -26,6 +26,10 @@ object ControllerHub {
     /** 設定画面でボタンを登録している間の受け取り先（この間はコマンドとして扱わない） */
     @Volatile var capture: ((Int) -> Unit)? = null
 
+    /** テスト画面を開いている間の受け取り先（この間は何も実行しない） */
+    @Volatile var tester: ((KeyEvent) -> Unit)? = null
+    @Volatile var motionTester: ((android.view.MotionEvent) -> Unit)? = null
+
     /** 本体のボタン（音量・電源など）は扱わない */
     private val systemKeys = setOf(
         KeyEvent.KEYCODE_HOME, KeyEvent.KEYCODE_POWER, KeyEvent.KEYCODE_VOLUME_UP, KeyEvent.KEYCODE_VOLUME_DOWN,
@@ -60,7 +64,7 @@ object ControllerHub {
      * ボタン入力をコマンドとして調べる。ほかのアプリに届けない（飲み込む）なら true
      */
     fun handleCommand(context: Context, e: KeyEvent): Boolean {
-        if (capture != null || !isPad(e)) return false
+        if (capture != null || tester != null || !isPad(e)) return false
         val data = LauncherStore.get(context).data.value
         val cfg = data.settings.controller
         if (!cfg.commands || data.padBindings.isEmpty() && e.keyCode != cfg.hotkey) return false
