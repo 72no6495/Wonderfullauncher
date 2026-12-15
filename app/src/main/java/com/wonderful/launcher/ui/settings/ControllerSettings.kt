@@ -27,6 +27,9 @@ import com.wonderful.launcher.data.CylinderAction
 import com.wonderful.launcher.data.CylinderItem
 import com.wonderful.launcher.data.LauncherData
 import com.wonderful.launcher.data.PadBinding
+import com.wonderful.launcher.data.HomePadAction
+import com.wonderful.launcher.data.DEFAULT_HOME_KEYS
+import androidx.compose.foundation.layout.Column
 import com.wonderful.launcher.data.PadCommandMatcher
 import com.wonderful.launcher.data.SpecialPermission
 import com.wonderful.launcher.system.ControllerHub
@@ -37,7 +40,7 @@ import com.wonderful.launcher.ui.components.SectionHeader
 import com.wonderful.launcher.ui.theme.LocalPalette
 
 /** 何を記録しているか */
-private enum class Capturing { NONE, HOTKEY, KEYS }
+private enum class Capturing { NONE, HOTKEY, KEYS, HOME_KEY }
 
 /** 設定 →「コントローラー」 */
 @Composable
@@ -46,6 +49,7 @@ fun ControllerSettings(
     apps: List<AppInfo>,
     vm: LauncherViewModel,
     onPickApp: ((String) -> Unit) -> Unit,
+    onOpenTest: () -> Unit = {},
 ) {
     val p = LocalPalette.current
     val context = LocalContext.current
@@ -64,8 +68,10 @@ fun ControllerSettings(
     val keys = remember { mutableStateListOf<Int>() }
     var target by remember { mutableStateOf<CylinderItem?>(null) }
     var capturing by remember { mutableStateOf(Capturing.NONE) }
+    // ボタンを割り当て直しているホーム画面の動作
+    var bindingAction by remember { mutableStateOf<HomePadAction?>(null) }
     // ボタンを記録している間だけ、コントローラーの入力をここで受け取る
-    DisposableEffect(capturing, hold, c.hotkey) {
+    DisposableEffect(capturing, hold, c.hotkey, bindingAction) {
         ControllerHub.capture = when (capturing) {
             Capturing.NONE -> null
             Capturing.HOTKEY -> { code ->
@@ -73,6 +79,13 @@ fun ControllerSettings(
                 capturing = Capturing.NONE
             }
             Capturing.KEYS -> { code -> if (!(hold && code == c.hotkey) && keys.size < 16) keys += code }
+            Capturing.HOME_KEY -> { code ->
+                bindingAction?.let { a ->
+                    vm.updateSettings { it.copy(controller = it.controller.copy(homeKeys = PadCommandMatcher.assign(it.controller.homeKeys, a, code))) }
+                }
+                bindingAction = null
+                capturing = Capturing.NONE
+            }
         }
         onDispose { ControllerHub.capture = null }
     }
@@ -92,21 +105,53 @@ fun ControllerSettings(
 
     SectionHeader("ホーム画面の操作")
     SwitchSetting("コントローラーでホーム画面を操作", c.homeNav) { v -> vm.updateSettings { it.copy(controller = it.controller.copy(homeNav = v)) } }
+    RetroButton("🎮 テストモードを開く", onOpenTest, Modifier.fillMaxWidth(), color = p.yellow, filled = true)
+    RetroLabel("押したボタン・スティック・コマンドが、何として届いて何をするかをその場で確かめられます（テスト中は何も実行しません）", size = 11.sp, color = p.text.copy(alpha = 0.6f), maxLines = 3)
     if (c.homeNav) {
-        listOf(
-            "十字キー / 左スティック" to "球体を回す（手前のアイコンが黄色い枠で選ばれる）",
-            "A" to "手前のアプリを起動",
-            "X / Y" to "検索 / フォルダ",
-            "L / R" to "最近 / ウィジェット",
-            "L2 / R2" to "大きく回す",
-            "START（+）" to "設定",
-            "パネルの中" to "十字キーで移動・A で決定・B で戻る",
-        ).forEach { (k, v) ->
-            Row(Modifier.fillMaxWidth().padding(vertical = 2.dp)) {
-                RetroLabel(k, size = 12.sp, color = p.yellow, modifier = Modifier.width(130.dp))
-                RetroLabel(v, size = 12.sp, maxLines = 2, modifier = Modifier.weight(1f))
+        SectionHeader("球体を回す速さ")
+        SliderSetting("十字キー 1 回で回す量", c.dpadStep, 0.25f..3f, "1 でアイコン 1 個分", format = { "%.2f個分".format(it) }) { v ->
+            vm.updateSettings { it.copy(controller = it.controller.copy(dpadStep = v)) }
+        }
+        SliderSetting("スティックで回す速さ", c.stickSpeed, 0.2f..3f, format = { "%.1f倍".format(it) }) { v ->
+            vm.updateSettings { it.copy(controller = it.controller.copy(stickSpeed = v)) }
+        }
+        SwitchSetting("左右を逆にする", c.invertX) { v -> vm.updateSettings { it.copy(controller = it.controller.copy(invertX = v)) } }
+        SwitchSetting("上下を逆にする", c.invertY) { v -> vm.updateSettings { it.copy(controller = it.controller.copy(invertY = v)) } }
+
+        SectionHeader("ボタンの割り当て")
+        RetroLabel(
+            "「変える」を押してから、コントローラーのボタンを押してください。ほかの動作に使っていたボタンは、そちらから外れます。" +
+                "パネルの中では、十字キーで移動・A で決定・B で戻る（Android の標準の動き）になります。",
+            size = 11.sp, color = p.text.copy(alpha = 0.6f), maxLines = 4,
+        )
+        HomePadAction.entries.forEach { a ->
+            val keysFor = c.homeKeys[a].orEmpty()
+            val waiting = capturing == Capturing.HOME_KEY && bindingAction == a
+            Row(Modifier.fillMaxWidth().padding(vertical = 3.dp), verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    RetroLabel(a.label, size = 13.sp, maxLines = 2)
+                    RetroLabel(
+                        if (waiting) "ボタンを押して…" else if (keysFor.isEmpty()) "（なし）" else PadCommandMatcher.describe(keysFor),
+                        size = 12.sp, color = if (waiting) p.pink else p.yellow, maxLines = 2,
+                    )
+                }
+                RetroButton(
+                    if (waiting) "やめる" else "変える",
+                    {
+                        if (waiting) { capturing = Capturing.NONE; bindingAction = null }
+                        else { bindingAction = a; capturing = Capturing.HOME_KEY }
+                    },
+                    color = p.cyan, filled = waiting,
+                )
+                Spacer(Modifier.width(4.dp))
+                RetroButton("✕", {
+                    vm.updateSettings { it.copy(controller = it.controller.copy(homeKeys = PadCommandMatcher.assign(it.controller.homeKeys, a, null))) }
+                }, color = p.pink, enabled = keysFor.isNotEmpty())
             }
         }
+        RetroButton("割り当てを初期値に戻す", {
+            vm.updateSettings { it.copy(controller = it.controller.copy(homeKeys = DEFAULT_HOME_KEYS)) }
+        }, Modifier.fillMaxWidth(), color = p.pink)
     }
 
     SectionHeader("ボタン・コマンドで起動")

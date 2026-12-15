@@ -170,7 +170,12 @@ object Migration {
             lava = s.lava.copy(blobs = s.lava.blobs.coerceIn(1, 20)),
             aurora = s.aurora.copy(ribbons = s.aurora.ribbons.coerceIn(1, 8)),
             vapor = s.vapor.copy(starCount = s.vapor.starCount.coerceIn(0, 500), horizon = s.vapor.horizon.finiteIn(0.3f, 0.85f, 0.62f)),
-            controller = s.controller.copy(commandGapMs = s.controller.commandGapMs.coerceIn(300, 4000)),
+            controller = s.controller.copy(
+                commandGapMs = s.controller.commandGapMs.coerceIn(300, 4000),
+                dpadStep = s.controller.dpadStep.finiteIn(0.25f, 3f, 1f),
+                stickSpeed = s.controller.stickSpeed.finiteIn(0.2f, 3f, 1f),
+                homeKeys = PadCommandMatcher.fillHomeKeys(s.controller.homeKeys),
+            ),
             cylinder = s.cylinder.copy(
                 triggerWidthDp = s.cylinder.triggerWidthDp.finiteIn(8f, 60f, 18f),
                 triggerTopDp = s.cylinder.triggerTopDp.finiteIn(0f, 600f, 40f),

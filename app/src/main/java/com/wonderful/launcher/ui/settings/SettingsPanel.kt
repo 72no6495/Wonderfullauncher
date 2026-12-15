@@ -166,6 +166,8 @@ fun SettingsPanel(
     var cylinderPick by remember { mutableStateOf(false) }
     // コントローラーのボタン・コマンドで起動するアプリを選んでいる（選んだら呼ぶ）
     var padPick by remember { mutableStateOf<((String) -> Unit)?>(null) }
+    // コントローラーのテストモード
+    var padTest by remember { mutableStateOf(false) }
 
     Box(modifier) {
     RetroWindow("CONFIG.SYS", onClose, Modifier.fillMaxSize()) {
@@ -211,7 +213,7 @@ fun SettingsPanel(
                             widgetTarget = WidgetTarget.Gesture(it.name)
                         }
                         Tab.CYLINDER -> CylinderSettings(data, apps, icons, vm, onAddApp = { cylinderPick = true })
-                        Tab.CONTROLLER -> ControllerSettings(data, apps, vm, onPickApp = { cb -> padPick = cb })
+                        Tab.CONTROLLER -> ControllerSettings(data, apps, vm, onPickApp = { cb -> padPick = cb }, onOpenTest = { padTest = true })
                         Tab.PERMISSIONS -> {
                             PermissionsTab(s, update)
                             A11yPauseSettings(s, update, apps, icons, onPickApp = { cb -> padPick = cb })
@@ -294,6 +296,14 @@ fun SettingsPanel(
             },
             onClose = { cylinderPick = false },
         )
+    }
+    AnimatedVisibility(
+        visible = padTest,
+        enter = fadeIn(tween(180)) + scaleIn(initialScale = 0.9f),
+        exit = fadeOut(tween(150)) + scaleOut(targetScale = 0.9f),
+    ) {
+        androidx.activity.compose.BackHandler { padTest = false }
+        ControllerTestScreen(data, onClose = { padTest = false }, modifier = Modifier.fillMaxSize().padding(12.dp))
     }
     AnimatedVisibility(
         visible = padPick != null,
