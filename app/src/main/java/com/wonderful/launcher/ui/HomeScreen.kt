@@ -460,7 +460,7 @@ fun HomeScreen(vm: LauncherViewModel, onAddSystemWidget: AddSystemWidget) {
                     }
                     if (!underClock) Spacer(Modifier.height(with(density) { pushPx.toDp() }))
                 }
-                AnimatedVisibility(
+                androidx.compose.animation.AnimatedVisibility(
                     visible = media != null,
                     modifier = Modifier
                         .fillMaxWidth()
