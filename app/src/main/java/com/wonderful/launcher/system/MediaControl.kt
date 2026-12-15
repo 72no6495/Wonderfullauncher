@@ -1,0 +1,77 @@
+package com.wonderful.launcher.system
+
+import android.content.ComponentName
+import android.content.Context
+import android.content.Intent
+import android.media.AudioManager
+import android.media.session.MediaController
+import android.media.session.MediaSessionManager
+import android.media.session.PlaybackState
+import android.os.SystemClock
+import android.view.KeyEvent
+
+/**
+ * 再生中の音楽・動画の操作（ホーム画面のメディアパネル・コントローラー・シリンダーメニューで共通）。
+ * どのアプリが再生しているかを知るには「通知へのアクセス」（通知バッジ用のサービス）が要る。
+ * 許可が無い時も、再生/一時停止・前後は「メディアボタンを押した」ことにして、いま再生中のアプリに届ける
+ */
+object MediaControl {
+
+    private fun listener(context: Context) = ComponentName(context, BadgeListenerService::class.java)
+
+    /** いま動いているメディア（許可が無ければ空） */
+    fun controllers(context: Context): List<MediaController> = runCatching {
+        context.getSystemService(MediaSessionManager::class.java).getActiveSessions(listener(context))
+    }.getOrDefault(emptyList())
+
+    fun isPlaying(c: MediaController?): Boolean = c?.playbackState?.state.let {
+        it == PlaybackState.STATE_PLAYING || it == PlaybackState.STATE_BUFFERING
+    }
+
+    /** 再生中のものを優先し、無ければ一時停止中のもの */
+    fun current(context: Context): MediaController? {
+        val list = controllers(context)
+        return list.firstOrNull { isPlaying(it) } ?: list.firstOrNull {
+            val st = it.playbackState?.state
+            st != null && st != PlaybackState.STATE_NONE && st != PlaybackState.STATE_STOPPED && st != PlaybackState.STATE_ERROR
+        }
+    }
+
+    fun playPause(context: Context) {
+        val c = current(context)
+        when {
+            c == null -> key(context, KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE)
+            isPlaying(c) -> c.transportControls.pause()
+            else -> c.transportControls.play()
+        }
+    }
+
+    fun next(context: Context) = current(context)?.transportControls?.skipToNext() ?: key(context, KeyEvent.KEYCODE_MEDIA_NEXT)
+
+    fun previous(context: Context) = current(context)?.transportControls?.skipToPrevious() ?: key(context, KeyEvent.KEYCODE_MEDIA_PREVIOUS)
+
+    /** 音量（音楽の音量。OS の音量バーも出す） */
+    fun volume(context: Context, up: Boolean) {
+        val am = context.getSystemService(AudioManager::class.java) ?: return
+        am.adjustStreamVolume(AudioManager.STREAM_MUSIC, if (up) AudioManager.ADJUST_RAISE else AudioManager.ADJUST_LOWER, AudioManager.FLAG_SHOW_UI)
+    }
+
+    /** 再生しているアプリを開く（そのアプリが用意した画面があればそれを） */
+    fun openApp(context: Context, c: MediaController? = current(context)) {
+        c ?: return
+        val opened = runCatching { c.sessionActivity?.send(); c.sessionActivity != null }.getOrDefault(false)
+        if (!opened) {
+            context.packageManager.getLaunchIntentForPackage(c.packageName)?.let {
+                runCatching { context.startActivity(it.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
+            }
+        }
+    }
+
+    /** メディアボタンを押したことにする（いま再生しているアプリに届く） */
+    private fun key(context: Context, code: Int) {
+        val am = context.getSystemService(AudioManager::class.java) ?: return
+        val t = SystemClock.uptimeMillis()
+        am.dispatchMediaKeyEvent(KeyEvent(t, t, KeyEvent.ACTION_DOWN, code, 0))
+        am.dispatchMediaKeyEvent(KeyEvent(t, t, KeyEvent.ACTION_UP, code, 0))
+    }
+}

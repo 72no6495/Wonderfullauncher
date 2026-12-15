@@ -118,6 +118,8 @@ import com.wonderful.launcher.ui.wallpaper.CrtOverlay
 import com.wonderful.launcher.ui.wallpaper.WallpaperLayer
 import com.wonderful.launcher.ui.panels.IconEditor
 import com.wonderful.launcher.ui.components.rememberBatteryState
+import com.wonderful.launcher.ui.components.rememberMediaInfo
+import com.wonderful.launcher.ui.components.MediaCard
 import com.wonderful.launcher.ui.components.XpTaskbar
 import com.wonderful.launcher.ui.components.XpMenuAction
 import com.wonderful.launcher.data.DockStyle
@@ -372,6 +374,17 @@ fun HomeScreen(vm: LauncherViewModel, onAddSystemWidget: AddSystemWidget) {
                             }
                         }
                     }
+                }
+                // 動画や音楽を再生している時だけ、時計と球体の間にメディアパネル
+                val media by rememberMediaInfo(s.mediaCard)
+                AnimatedVisibility(
+                    visible = media != null,
+                    enter = androidx.compose.animation.expandVertically() + fadeIn(),
+                    exit = androidx.compose.animation.shrinkVertically() + fadeOut(),
+                ) {
+                    val m = remember { arrayOfNulls<com.wonderful.launcher.ui.components.MediaInfo>(1) }
+                    media?.let { m[0] = it }
+                    m[0]?.let { MediaCard(it, s.mediaCardArt) }
                 }
                 Box(Modifier.weight(1f).fillMaxWidth()) {
                     SphereView(

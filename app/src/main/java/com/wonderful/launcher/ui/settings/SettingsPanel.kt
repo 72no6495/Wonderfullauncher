@@ -714,6 +714,21 @@ private fun ClockTab(s: LauncherSettings, u: Update, data: LauncherData, vm: Lau
     SwitchSetting("日付を表示", s.showDate) { v -> u { it.copy(showDate = v) } }
     SliderSetting("時計の大きさ", s.clockScale, 0.5f..1.6f, format = ::pct) { v -> u { it.copy(clockScale = v) } }
     ChoiceSetting("時計をタップした時", GestureAction.entries, s.clockTapAction, { it.label }) { v -> u { it.copy(clockTapAction = v) } }
+
+    SectionHeader("メディア")
+    SwitchSetting(
+        "再生中は時計の下にメディアパネルを出す", s.mediaCard,
+        "動画や音楽を再生している時、再生/一時停止・前へ・次へ・音量・再生しているアプリへ のボタンを出します",
+    ) { v -> u { it.copy(mediaCard = v) } }
+    if (s.mediaCard) {
+        SwitchSetting("ジャケット画像を表示", s.mediaCardArt) { v -> u { it.copy(mediaCardArt = v) } }
+        val ctx = LocalContext.current
+        val access = remember { SpecialPermission.NOTIFICATIONS.isGranted(ctx) }
+        if (!access) {
+            RetroLabel("どのアプリが再生しているかを知るために「通知へのアクセス」が必要です（通知の内容は読みません）", size = 11.sp, color = LocalPalette.current.yellow, maxLines = 3)
+            RetroButton("許可する", { SpecialPermission.NOTIFICATIONS.request(ctx) }, color = LocalPalette.current.yellow, filled = true)
+        }
+    }
 }
 
 @Composable
