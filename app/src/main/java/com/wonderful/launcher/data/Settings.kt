@@ -353,6 +353,12 @@ enum class ClockStyle(val label: String) {
     NEON("ネオン"),
     CHROME("クローム"),
     LCD("液晶"),
+    FLIP("フリップ"),
+    ANALOG("アナログ"),
+    NIXIE("ニキシー管"),
+    DOTS("ドット"),
+    OUTLINE("アウトライン"),
+    MINIMAL("ミニマル"),
 }
 
 /*
@@ -462,6 +468,13 @@ enum class CylinderAction(val label: String, val short: String, val needsAccessi
     SCREENSHOT("スクショ", "SS", needsAccessibility = true),
     SYSTEM_RECENTS("タスク一覧", "TASK", needsAccessibility = true),
     POWER_MENU("電源メニュー", "電源", needsAccessibility = true),
+    CYLINDER("シリンダーメニューを出す", "CYL"),
+    MEDIA_PLAY_PAUSE("再生 / 一時停止", "再生"),
+    MEDIA_NEXT("次の曲・動画", "次"),
+    MEDIA_PREV("前の曲・動画", "前"),
+    MEDIA_OPEN("再生中のアプリを開く", "再生元"),
+    VOLUME_UP("音量を上げる", "音+"),
+    VOLUME_DOWN("音量を下げる", "音−"),
 }
 
 /** ドックの見た目 */
@@ -625,6 +638,11 @@ enum class HomePadAction(val label: String) {
     SETTINGS("設定を開く"),
     CYLINDER("シリンダーメニューを出す"),
     NOTIFICATIONS("通知を出す"),
+    MEDIA_PLAY_PAUSE("再生 / 一時停止"),
+    MEDIA_NEXT("次の曲・動画"),
+    MEDIA_PREV("前の曲・動画"),
+    VOLUME_UP("音量を上げる"),
+    VOLUME_DOWN("音量を下げる"),
 }
 
 /** ホーム画面のボタンの初期の割り当て（Android のゲームパッドのキーコード） */
@@ -644,6 +662,11 @@ val DEFAULT_HOME_KEYS: Map<HomePadAction, List<Int>> = mapOf(
     HomePadAction.SETTINGS to listOf(108),
     HomePadAction.CYLINDER to emptyList(),
     HomePadAction.NOTIFICATIONS to emptyList(),
+    HomePadAction.MEDIA_PLAY_PAUSE to emptyList(),
+    HomePadAction.MEDIA_NEXT to emptyList(),
+    HomePadAction.MEDIA_PREV to emptyList(),
+    HomePadAction.VOLUME_UP to emptyList(),
+    HomePadAction.VOLUME_DOWN to emptyList(),
 )
 
 /** シリンダーメニューに置ける数 */
@@ -1045,6 +1068,9 @@ data class LauncherSettings(
     val showSeconds: Boolean = false,
     val showDate: Boolean = true,
     val clockStyle: ClockStyle = ClockStyle.NEON,
+    /** 動画や音楽を再生している時、時計の下にメディアの操作パネルを出す（「通知へのアクセス」が必要） */
+    val mediaCard: Boolean = true,
+    val mediaCardArt: Boolean = true,
     val clockScale: Float = 1f,
     val clockTapOpensAlarm: Boolean = true, // v1 の項目。v2 からは clockTapAction に移行
     val clockTapAction: GestureAction = GestureAction.ALARM,

@@ -153,8 +153,14 @@ fun RetroClock(onClick: () -> Unit, modifier: Modifier = Modifier) {
                     Text(ghost, style = st.copy(color = p.mint.copy(alpha = 0.1f)))
                     Text(time, style = st.copy(color = p.mint, shadow = Shadow(p.mint, Offset.Zero, 20f)))
                 }
+                ClockStyle.FLIP -> FlipClock(time, size * 0.8f)
+                ClockStyle.ANALOG -> AnalogClock(now, s.showSeconds, s.clockScale, p)
+                ClockStyle.NIXIE -> NixieClock(time, size * 0.8f)
+                ClockStyle.DOTS -> DotClock(time, s.clockScale, p)
+                ClockStyle.OUTLINE -> OutlineClock(time, size, p)
+                ClockStyle.MINIMAL -> MinimalClock(time, size)
             }
-            if (!s.clock24h) {
+            if (!s.clock24h && s.clockStyle != ClockStyle.ANALOG) {
                 Spacer(Modifier.size(6.dp))
                 NeonText(ampm, size = (16 * s.clockScale).sp, color = p.cyan, glow = p.cyan, modifier = Modifier.padding(bottom = 12.dp))
             }

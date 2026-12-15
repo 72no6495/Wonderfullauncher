@@ -105,7 +105,8 @@ fun CylinderSettings(
     Spacer(Modifier.height(6.dp))
     RetroLabel("ショートカットを追加", size = 12.sp, color = p.cyan)
     Row(Modifier.horizontalScroll(rememberScrollState()).padding(vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-        CylinderAction.entries.forEach { a ->
+        // シリンダーの中からシリンダーを出しても意味が無いので除く
+        CylinderAction.entries.filter { it != CylinderAction.CYLINDER }.forEach { a ->
             RetroButton(a.label + if (a.needsAccessibility) "*" else "", { vm.addCylinderItem(CylinderItem(action = a)) }, color = p.purple, enabled = !full)
         }
     }

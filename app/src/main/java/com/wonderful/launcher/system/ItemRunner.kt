@@ -60,6 +60,13 @@ object ItemRunner {
             }
             CylinderAction.SYSTEM_RECENTS -> SystemActions.globalAction(context, AccessibilityService.GLOBAL_ACTION_RECENTS)
             CylinderAction.POWER_MENU -> SystemActions.globalAction(context, AccessibilityService.GLOBAL_ACTION_POWER_DIALOG)
+            CylinderAction.CYLINDER -> CylinderService.showNow(context)
+            CylinderAction.MEDIA_PLAY_PAUSE -> MediaControl.playPause(context)
+            CylinderAction.MEDIA_NEXT -> MediaControl.next(context)
+            CylinderAction.MEDIA_PREV -> MediaControl.previous(context)
+            CylinderAction.MEDIA_OPEN -> MediaControl.openApp(context)
+            CylinderAction.VOLUME_UP -> MediaControl.volume(context, true)
+            CylinderAction.VOLUME_DOWN -> MediaControl.volume(context, false)
         }
         return true
     }

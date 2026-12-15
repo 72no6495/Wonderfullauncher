@@ -144,6 +144,12 @@ class MainActivity : ComponentActivity() {
             HomePadAction.SETTINGS -> once { vm.openPanel(Panel.SETTINGS) }
             HomePadAction.CYLINDER -> once { CylinderService.showNow(this) }
             HomePadAction.NOTIFICATIONS -> once { com.wonderful.launcher.data.SystemActions.expandNotifications(this) }
+            HomePadAction.MEDIA_PLAY_PAUSE -> once { com.wonderful.launcher.system.MediaControl.playPause(this) }
+            HomePadAction.MEDIA_NEXT -> once { com.wonderful.launcher.system.MediaControl.next(this) }
+            HomePadAction.MEDIA_PREV -> once { com.wonderful.launcher.system.MediaControl.previous(this) }
+            // 音量は押しっぱなしで続けて変わる
+            HomePadAction.VOLUME_UP -> { if (down) com.wonderful.launcher.system.MediaControl.volume(this, true); true }
+            HomePadAction.VOLUME_DOWN -> { if (down) com.wonderful.launcher.system.MediaControl.volume(this, false); true }
             // 何も割り当てていない B はホームでは何もしない（戻る先がない）
             null -> e.keyCode == KeyEvent.KEYCODE_BUTTON_B
         }
