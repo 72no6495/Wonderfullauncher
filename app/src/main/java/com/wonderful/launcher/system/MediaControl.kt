@@ -50,6 +50,37 @@ object MediaControl {
 
     fun previous(context: Context) = current(context)?.transportControls?.skipToPrevious() ?: key(context, KeyEvent.KEYCODE_MEDIA_PREVIOUS)
 
+    /** 「通知へのアクセス」があって、どのアプリが再生しているか分かるか */
+    fun hasAccess(context: Context): Boolean = runCatching {
+        context.getSystemService(MediaSessionManager::class.java).getActiveSessions(listener(context)); true
+    }.getOrDefault(false)
+
+    /** 何かのアプリが音楽・動画の音を鳴らしているか（許可が無くても分かる） */
+    fun isAudioPlaying(context: Context): Boolean =
+        context.getSystemService(AudioManager::class.java)?.isMusicActive == true
+
+    /** 再生位置を前後に動かす（ミリ秒）。分からない時は早送り/巻き戻しボタンを押したことにする */
+    fun seekBy(context: Context, deltaMs: Long, c: MediaController? = current(context)) {
+        val st = c?.playbackState
+        if (c == null || st == null || (st.actions and PlaybackState.ACTION_SEEK_TO) == 0L) {
+            if (c != null && deltaMs > 0) c.transportControls.fastForward()
+            else if (c != null) c.transportControls.rewind()
+            else key(context, if (deltaMs > 0) KeyEvent.KEYCODE_MEDIA_FAST_FORWARD else KeyEvent.KEYCODE_MEDIA_REWIND)
+            return
+        }
+        val dur = c.metadata?.getLong(android.media.MediaMetadata.METADATA_KEY_DURATION) ?: 0L
+        val target = (position(st) + deltaMs).coerceAtLeast(0L).let { if (dur > 0) it.coerceAtMost(dur) else it }
+        c.transportControls.seekTo(target)
+    }
+
+    /** いまの再生位置（最後に知らされた位置から、再生中なら経過時間ぶん進める） */
+    fun position(st: PlaybackState): Long {
+        if (st.position < 0) return 0L
+        if (st.state != PlaybackState.STATE_PLAYING) return st.position
+        val dt = SystemClock.elapsedRealtime() - st.lastPositionUpdateTime
+        return st.position + (dt * st.playbackSpeed).toLong().coerceAtLeast(0L)
+    }
+
     /** 音量（音楽の音量。OS の音量バーも出す） */
     fun volume(context: Context, up: Boolean) {
         val am = context.getSystemService(AudioManager::class.java) ?: return
@@ -68,7 +99,7 @@ object MediaControl {
     }
 
     /** メディアボタンを押したことにする（いま再生しているアプリに届く） */
-    private fun key(context: Context, code: Int) {
+    fun key(context: Context, code: Int) {
         val am = context.getSystemService(AudioManager::class.java) ?: return
         val t = SystemClock.uptimeMillis()
         am.dispatchMediaKeyEvent(KeyEvent(t, t, KeyEvent.ACTION_DOWN, code, 0))

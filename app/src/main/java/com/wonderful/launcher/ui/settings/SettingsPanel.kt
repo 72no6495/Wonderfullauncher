@@ -52,6 +52,9 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.wonderful.launcher.data.AppInfo
 import com.wonderful.launcher.data.ClockStyle
+import com.wonderful.launcher.data.MediaButton
+import com.wonderful.launcher.data.MediaCardPlace
+import com.wonderful.launcher.data.MediaCardStyle
 import com.wonderful.launcher.data.CornerAction
 import com.wonderful.launcher.data.FontStyle
 import com.wonderful.launcher.data.GestureAction
@@ -717,17 +720,65 @@ private fun ClockTab(s: LauncherSettings, u: Update, data: LauncherData, vm: Lau
 
     SectionHeader("メディア")
     SwitchSetting(
-        "再生中は時計の下にメディアパネルを出す", s.mediaCard,
-        "動画や音楽を再生している時、再生/一時停止・前へ・次へ・音量・再生しているアプリへ のボタンを出します",
+        "再生中はメディアパネルを出す", s.mediaCard,
+        "動画や音楽を再生している時（YouTube のバックグラウンド再生も）、ホーム画面に操作パネルを出します",
     ) { v -> u { it.copy(mediaCard = v) } }
     if (s.mediaCard) {
-        SwitchSetting("ジャケット画像を表示", s.mediaCardArt) { v -> u { it.copy(mediaCardArt = v) } }
         val ctx = LocalContext.current
+        val p = LocalPalette.current
         val access = remember { SpecialPermission.NOTIFICATIONS.isGranted(ctx) }
         if (!access) {
-            RetroLabel("どのアプリが再生しているかを知るために「通知へのアクセス」が必要です（通知の内容は読みません）", size = 11.sp, color = LocalPalette.current.yellow, maxLines = 3)
-            RetroButton("許可する", { SpecialPermission.NOTIFICATIONS.request(ctx) }, color = LocalPalette.current.yellow, filled = true)
+            RetroLabel(
+                "曲名・ジャケット・再生位置を出すには「通知へのアクセス」が必要です（通知の内容は読みません）。" +
+                    "許可が無くても、下の設定が ON なら音が鳴っている間はボタンだけのパネルを出します",
+                size = 11.sp, color = p.yellow, maxLines = 5,
+            )
+            RetroButton("許可する", { SpecialPermission.NOTIFICATIONS.request(ctx) }, color = p.yellow, filled = true)
         }
+        SwitchSetting(
+            "許可が無くても音が鳴っていれば出す", s.mediaWithoutAccess,
+            "ボタンは「メディアボタンを押した」ことにして、最後に再生していたアプリに届けます",
+        ) { v -> u { it.copy(mediaWithoutAccess = v) } }
+        SliderSetting(
+            "一時停止のあと残す時間", s.mediaKeepMinutes, 0f..60f, "0 にすると、閉じるまでずっと残します",
+            format = { if (it < 0.5f) "ずっと" else "${it.toInt()}分" },
+        ) { v -> u { it.copy(mediaKeepMinutes = kotlin.math.round(v)) } }
+
+        SectionHeader("メディアパネルの見た目")
+        ChoiceSetting("スタイル", MediaCardStyle.entries, s.mediaCardStyle, { it.label }) { v -> u { it.copy(mediaCardStyle = v) } }
+        ChoiceSetting(
+            "場所", MediaCardPlace.entries, s.mediaCardPlace, { it.label },
+            "球体はなるべく動かさず、時計を縮めたり空いている所を使って収めます",
+        ) { v -> u { it.copy(mediaCardPlace = v) } }
+        SwitchSetting("曲名・アプリ名を表示", s.mediaShowTitle) { v -> u { it.copy(mediaShowTitle = v) } }
+        SwitchSetting("ジャケット画像を表示", s.mediaCardArt) { v -> u { it.copy(mediaCardArt = v) } }
+        SwitchSetting("再生位置のバーを表示", s.mediaShowProgress, "バーをタップするとその位置へ（アプリが対応していれば）") { v -> u { it.copy(mediaShowProgress = v) } }
+        SliderSetting("ボタンの大きさ", s.mediaButtonScale, 0.6f..1.6f, format = ::pct) { v -> u { it.copy(mediaButtonScale = v) } }
+        SliderSetting("背景の濃さ", s.mediaCardOpacity, 0f..1f, format = ::pct) { v -> u { it.copy(mediaCardOpacity = v) } }
+        SwitchSetting("色をテーマに合わせる", s.mediaCardColor == 0L, "OFF にすると好きな色を選べます") { v -> u { it.copy(mediaCardColor = if (v) 0L else 0xFF00E5FF) } }
+        if (s.mediaCardColor != 0L) ColorSetting("パネルの色", s.mediaCardColor) { v -> u { it.copy(mediaCardColor = v) } }
+
+        Spacer(Modifier.height(8.dp))
+        RetroLabel("並べるボタン", size = 12.sp, color = p.cyan)
+        RetroLabel("ON にしたものが左からこの順で並びます。▲▼で入れ替え", size = 11.sp, color = p.text.copy(alpha = 0.6f))
+        val order = s.mediaButtons + MediaButton.entries.filter { it !in s.mediaButtons }
+        order.forEach { b ->
+            val on = b in s.mediaButtons
+            val i = s.mediaButtons.indexOf(b)
+            Row(Modifier.fillMaxWidth().padding(vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
+                Box(Modifier.weight(1f)) {
+                    SwitchSetting(b.label, on) { v ->
+                        u { it.copy(mediaButtons = if (v) it.mediaButtons + b else it.mediaButtons - b) }
+                    }
+                }
+                if (on) {
+                    RetroButton("▲", { u { it.copy(mediaButtons = AppOrder.move(it.mediaButtons, i, i - 1)) } }, color = p.cyan, enabled = i > 0)
+                    Spacer(Modifier.width(4.dp))
+                    RetroButton("▼", { u { it.copy(mediaButtons = AppOrder.move(it.mediaButtons, i, i + 1)) } }, color = p.cyan, enabled = i < s.mediaButtons.lastIndex)
+                }
+            }
+        }
+        ActionSetting("ボタンを最初の並びに戻す", "RESET") { u { it.copy(mediaButtons = com.wonderful.launcher.data.DEFAULT_MEDIA_BUTTONS) } }
     }
 }
 

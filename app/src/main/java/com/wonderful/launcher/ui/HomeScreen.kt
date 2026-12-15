@@ -120,6 +120,9 @@ import com.wonderful.launcher.ui.panels.IconEditor
 import com.wonderful.launcher.ui.components.rememberBatteryState
 import com.wonderful.launcher.ui.components.rememberMediaInfo
 import com.wonderful.launcher.ui.components.MediaCard
+import com.wonderful.launcher.data.MediaCardPlace
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.unit.IntOffset
 import com.wonderful.launcher.ui.components.XpTaskbar
 import com.wonderful.launcher.ui.components.XpMenuAction
 import com.wonderful.launcher.data.DockStyle
@@ -336,101 +339,141 @@ fun HomeScreen(vm: LauncherViewModel, onAddSystemWidget: AddSystemWidget) {
             // ── ホーム ──
             Column(Modifier.fillMaxSize().systemBarsPadding()) {
                 if (s.dockPosition == DockPosition.TOP) dock(Modifier.padding(top = s.dockMarginDp.dp))
-                // 上部: 時計＋スワイプ（下・左・右）の受付エリア
-                Box(
-                    Modifier
-                        .fillMaxWidth()
-                        .heightIn(min = 56.dp)
-                        .swipeGestures(
-                            enabled = { dir ->
+                // 上部: 時計＋スワイプ（下・左・右）の受付エリア、その下に球体。
+                // 再生中はメディアパネルを重ねて出す。球体の位置はなるべく変えず、
+                // 時計を縮めた分と、球体の上下の空きにパネルを収める（足りない時だけ球体を少しずらす）
+                val media by rememberMediaInfo(s.mediaCard, s.mediaWithoutAccess, s.mediaKeepMinutes)
+                val lastMedia = remember { arrayOfNulls<com.wonderful.launcher.ui.components.MediaInfo>(1) }
+                media?.let { lastMedia[0] = it }
+                var areaH by remember { mutableIntStateOf(0) }
+                var topH by remember { mutableIntStateOf(0) }
+                var clockH by remember { mutableIntStateOf(0) }
+                var sphereW by remember { mutableIntStateOf(0) }
+                var cardH by remember { mutableIntStateOf(0) }
+                val density = LocalDensity.current
+                val underClock = s.mediaCardPlace == MediaCardPlace.UNDER_CLOCK
+                val fit = remember(media != null, areaH, topH, clockH, sphereW, cardH, s.sphereSize, s.iconSizeDp, underClock) {
+                    mediaFit(
+                        shown = media != null, areaH = areaH, topH = topH, clockH = clockH, sphereW = sphereW, cardH = cardH,
+                        sphereSize = s.sphereSize, iconHalf = with(density) { (s.iconSizeDp / 2f + 6f).dp.toPx() },
+                        underClock = underClock,
+                    )
+                }
+                val clockK by animateFloatAsState(fit.clockScale, tween(320), label = "clockK")
+                val pushPx by animateFloatAsState(fit.pushPx, tween(320), label = "push")
+                Box(Modifier.weight(1f).fillMaxWidth().onSizeChanged { areaH = it.height }) {
+                Column(Modifier.fillMaxSize()) {
+                    Box(
+                        Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 56.dp)
+                            .onSizeChanged { topH = it.height }
+                            .swipeGestures(
+                                enabled = { dir ->
+                                    when (dir) {
+                                        SwipeDir.DOWN -> s.swipeDownAction != GestureAction.NONE
+                                        SwipeDir.LEFT -> s.swipeLeftAction != GestureAction.NONE
+                                        SwipeDir.RIGHT -> s.swipeRightAction != GestureAction.NONE
+                                        SwipeDir.UP -> false
+                                    }
+                                },
+                            ) { dir ->
                                 when (dir) {
-                                    SwipeDir.DOWN -> s.swipeDownAction != GestureAction.NONE
-                                    SwipeDir.LEFT -> s.swipeLeftAction != GestureAction.NONE
-                                    SwipeDir.RIGHT -> s.swipeRightAction != GestureAction.NONE
-                                    SwipeDir.UP -> false
+                                    SwipeDir.DOWN -> runGesture(GestureSlot.SWIPE_DOWN)
+                                    SwipeDir.LEFT -> runGesture(GestureSlot.SWIPE_LEFT)
+                                    SwipeDir.RIGHT -> runGesture(GestureSlot.SWIPE_RIGHT)
+                                    SwipeDir.UP -> Unit
                                 }
                             },
-                        ) { dir ->
-                            when (dir) {
-                                SwipeDir.DOWN -> runGesture(GestureSlot.SWIPE_DOWN)
-                                SwipeDir.LEFT -> runGesture(GestureSlot.SWIPE_LEFT)
-                                SwipeDir.RIGHT -> runGesture(GestureSlot.SWIPE_RIGHT)
-                                SwipeDir.UP -> Unit
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Column(
+                            Modifier
+                                .onSizeChanged { clockH = it.height }
+                                .graphicsLayer {
+                                    // メディアパネルの場所を作るため、時計を上に寄せて縮める（球体は動かさない）
+                                    scaleX = clockK; scaleY = clockK
+                                    transformOrigin = TransformOrigin(0.5f, 0f)
+                                },
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                        ) {
+                            if (s.showsClock) {
+                                RetroClock(onClick = { runGesture(GestureSlot.CLOCK_TAP) })
                             }
-                        },
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                        if (s.showsClock) {
-                            RetroClock(onClick = { runGesture(GestureSlot.CLOCK_TAP) })
-                        }
-                        // 時計の位置のウィジェット
-                        if (s.showsTopWidget) {
-                            val top = data.topWidget
-                            val h = s.topWidgetHeightDp.dp
-                            Box(Modifier.padding(horizontal = 14.dp, vertical = 6.dp)) {
-                                if (top != null) SlotWidget(top, vm, h, onAddSystemWidget)
-                                else EmptySlot(h, { chooserTarget = WidgetTarget.Top })
+                            // 時計の位置のウィジェット
+                            if (s.showsTopWidget) {
+                                val top = data.topWidget
+                                val h = s.topWidgetHeightDp.dp
+                                Box(Modifier.padding(horizontal = 14.dp, vertical = 6.dp)) {
+                                    if (top != null) SlotWidget(top, vm, h, onAddSystemWidget)
+                                    else EmptySlot(h, { chooserTarget = WidgetTarget.Top })
+                                }
                             }
                         }
                     }
+                    if (underClock) Spacer(Modifier.height(with(density) { pushPx.toDp() }))
+                    Box(Modifier.weight(1f).fillMaxWidth().onSizeChanged { sphereW = it.width }) {
+                        SphereView(
+                            apps = sphereApps,
+                            icons = icons,
+                            settings = s,
+                            palette = p,
+                            // 設定画面は半透明なので、後ろの球体で変更をその場で確認できるよう止めない
+                            // パネル表示中は止める（背景をぼかしている時に球体が動くと、毎フレームぼかし直しになり重い）
+                            paused = (panel != Panel.NONE && (panel != Panel.SETTINGS || s.panelBlur)) || idle,
+                            spinRequests = spinRequests,
+                            resetRequests = resetRequests,
+                            badges = badges,
+                            onLaunch = { app, rect, opts -> vm.launch(app, rect, opts) },
+                            onLongPressApp = { vm.showMenu(it) },
+                            onLongPressEmpty = { runGesture(GestureSlot.LONG_PRESS) },
+                            onDoubleTapEmpty = if (s.doubleTapAction != GestureAction.NONE) {
+                                { runGesture(GestureSlot.DOUBLE_TAP) }
+                            } else null,
+                            onSizeCommitted = { v -> vm.updateSettings { it.copy(sphereSize = v) } },
+                            onTwoFingerSwipe = { up ->
+                                runGesture(if (up) GestureSlot.TWO_FINGER_UP else GestureSlot.TWO_FINGER_DOWN)
+                            },
+                            // 触れる壁紙（ライフゲーム）にタップ位置を渡す
+                            onTapEmpty = if ((s.wallpaperType == WallpaperType.LIFE || s.wallpaperType == WallpaperType.LIFE_FOLLOW) && s.life.touch) {
+                                { pos -> WallpaperTouch.taps.tryEmit(pos) }
+                            } else null,
+                            commands = vm.sphereCommands,
+                            stick = vm.stick,
+                        )
+                        if (sphereApps.isEmpty() && apps.isNotEmpty()) {
+                            EmptyMessage(
+                                "スフィアが空っぽです\n検索 →「球体を編集」でアプリを追加",
+                                Modifier.align(Alignment.Center),
+                            )
+                        }
+                        CornerButtons(s, rootW, rootH) { action, origin ->
+                            when (action) {
+                                CornerAction.SEARCH -> vm.openPanel(Panel.SEARCH, origin)
+                                CornerAction.SETTINGS -> vm.openPanel(Panel.SETTINGS, origin)
+                                CornerAction.RECENT -> vm.openPanel(Panel.RECENT, origin)
+                                CornerAction.FOLDERS -> vm.openPanel(Panel.FOLDERS, origin)
+                                CornerAction.WIDGETS -> vm.openPanel(Panel.WIDGETS, origin)
+                                CornerAction.NONE -> Unit
+                            }
+                        }
+                    }
+                    if (!underClock) Spacer(Modifier.height(with(density) { pushPx.toDp() }))
                 }
-                // 動画や音楽を再生している時だけ、時計と球体の間にメディアパネル
-                val media by rememberMediaInfo(s.mediaCard)
                 AnimatedVisibility(
                     visible = media != null,
-                    enter = androidx.compose.animation.expandVertically() + fadeIn(),
-                    exit = androidx.compose.animation.shrinkVertically() + fadeOut(),
-                ) {
-                    val m = remember { arrayOfNulls<com.wonderful.launcher.ui.components.MediaInfo>(1) }
-                    media?.let { m[0] = it }
-                    m[0]?.let { MediaCard(it, s.mediaCardArt) }
-                }
-                Box(Modifier.weight(1f).fillMaxWidth()) {
-                    SphereView(
-                        apps = sphereApps,
-                        icons = icons,
-                        settings = s,
-                        palette = p,
-                        // 設定画面は半透明なので、後ろの球体で変更をその場で確認できるよう止めない
-                        // パネル表示中は止める（背景をぼかしている時に球体が動くと、毎フレームぼかし直しになり重い）
-                        paused = (panel != Panel.NONE && (panel != Panel.SETTINGS || s.panelBlur)) || idle,
-                        spinRequests = spinRequests,
-                        resetRequests = resetRequests,
-                        badges = badges,
-                        onLaunch = { app, rect, opts -> vm.launch(app, rect, opts) },
-                        onLongPressApp = { vm.showMenu(it) },
-                        onLongPressEmpty = { runGesture(GestureSlot.LONG_PRESS) },
-                        onDoubleTapEmpty = if (s.doubleTapAction != GestureAction.NONE) {
-                            { runGesture(GestureSlot.DOUBLE_TAP) }
-                        } else null,
-                        onSizeCommitted = { v -> vm.updateSettings { it.copy(sphereSize = v) } },
-                        onTwoFingerSwipe = { up ->
-                            runGesture(if (up) GestureSlot.TWO_FINGER_UP else GestureSlot.TWO_FINGER_DOWN)
-                        },
-                        // 触れる壁紙（ライフゲーム）にタップ位置を渡す
-                        onTapEmpty = if ((s.wallpaperType == WallpaperType.LIFE || s.wallpaperType == WallpaperType.LIFE_FOLLOW) && s.life.touch) {
-                            { pos -> WallpaperTouch.taps.tryEmit(pos) }
-                        } else null,
-                        commands = vm.sphereCommands,
-                        stick = vm.stick,
-                    )
-                    if (sphereApps.isEmpty() && apps.isNotEmpty()) {
-                        EmptyMessage(
-                            "スフィアが空っぽです\n検索 →「球体を編集」でアプリを追加",
-                            Modifier.align(Alignment.Center),
-                        )
-                    }
-                    CornerButtons(s, rootW, rootH) { action, origin ->
-                        when (action) {
-                            CornerAction.SEARCH -> vm.openPanel(Panel.SEARCH, origin)
-                            CornerAction.SETTINGS -> vm.openPanel(Panel.SETTINGS, origin)
-                            CornerAction.RECENT -> vm.openPanel(Panel.RECENT, origin)
-                            CornerAction.FOLDERS -> vm.openPanel(Panel.FOLDERS, origin)
-                            CornerAction.WIDGETS -> vm.openPanel(Panel.WIDGETS, origin)
-                            CornerAction.NONE -> Unit
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .offset {
+                            val y = if (underClock) (topH - clockH) / 2f + clockH * clockK else areaH - cardH.toFloat()
+                            IntOffset(0, y.toInt())
                         }
-                    }
+                        .onSizeChanged { if (it.height > 0) cardH = it.height },
+                    enter = fadeIn(tween(250)) + androidx.compose.animation.scaleIn(tween(250), initialScale = 0.92f),
+                    exit = fadeOut(tween(200)) + androidx.compose.animation.scaleOut(tween(200), targetScale = 0.92f),
+                ) {
+                    lastMedia[0]?.let { MediaCard(it, s) }
+                }
                 }
                 // 下部: ドック＋上スワイプの受付エリア
                 Box(
@@ -745,4 +788,35 @@ private fun CornerButtons(
             )
         }
     }
+}
+
+/** メディアパネルを出す時の、時計の縮め方と球体をずらす量 */
+private data class MediaFit(val clockScale: Float, val pushPx: Float)
+
+/**
+ * パネル（高さ cardH）を、球体の上（時計の下）か下（ドックの上）の空きに収める。
+ * 時計の下に出す時は、まず球体の上の空き、次に時計を縮めた分を使い、それでも足りない分だけ球体を下げる。
+ * ドックの上に出す時は、球体の下の空きで足りない分だけ球体を上げる。
+ * 球体の大きさは SphereView と同じ式（短い辺の半分 × 0.78 × 大きさ）＋アイコンの半分で見積もる
+ */
+private fun mediaFit(
+    shown: Boolean, areaH: Int, topH: Int, clockH: Int, sphereW: Int, cardH: Int,
+    sphereSize: Float, iconHalf: Float, underClock: Boolean,
+): MediaFit {
+    if (!shown || areaH <= 0 || sphereW <= 0 || cardH <= 0) return MediaFit(1f, 0f)
+    val boxH = (areaH - topH).coerceAtLeast(1)
+    val r = kotlin.math.min(sphereW, boxH) / 2f * 0.78f * sphereSize
+    var gap = (boxH / 2f - r - iconHalf).coerceAtLeast(0f)
+    // 時計エリアのうち時計より下の余白もパネルに使える
+    if (underClock) gap += ((topH - clockH) / 2f).coerceAtLeast(0f)
+    var need = cardH - gap
+    if (need <= 0f) return MediaFit(1f, 0f)
+    var k = 1f
+    if (underClock && clockH > 0) {
+        k = (1f - need / clockH).coerceIn(0.5f, 1f)
+        need -= clockH * (1f - k)
+    }
+    // 球体の箱が縮むと中心は半分しか動かないので、足りない分の 2 倍ずらす（ただし箱の 1/3 まで）
+    val push = if (need > 0f) (need * 2f).coerceAtMost(boxH / 3f) else 0f
+    return MediaFit(k, push)
 }
