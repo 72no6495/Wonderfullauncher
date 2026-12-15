@@ -228,7 +228,7 @@ fun rememberMediaInfo(enabled: Boolean, withoutAccess: Boolean = true, keepMinut
  * メディアパネル：ジャケット・曲名・アプリ名・再生位置と、設定で選んだボタン（ガラス / ネオン / 1行）
  */
 @Composable
-fun MediaCard(info: MediaInfo, s: LauncherSettings, modifier: Modifier = Modifier) {
+fun MediaCard(info: MediaInfo, s: LauncherSettings, modifier: Modifier = Modifier, onToggle: (() -> Unit)? = null) {
     val p = LocalPalette.current
     val accent = if (s.mediaCardColor != 0L) Color(s.mediaCardColor) else p.pink
     val neon = s.mediaCardStyle == MediaCardStyle.NEON
@@ -266,6 +266,19 @@ fun MediaCard(info: MediaInfo, s: LauncherSettings, modifier: Modifier = Modifie
         }
     }
 
+    // 開く / 畳むボタン（畳んだ時は 1 行：ジャケット・曲名・再生/一時停止だけ）
+    val toggleable = onToggle != null && s.mediaToggleButton
+    val collapsed = toggleable && s.mediaCollapsed
+
+    @Composable
+    fun Toggle() {
+        if (!toggleable) return
+        Spacer(Modifier.width(6.dp))
+        GlassButton(28.dp, if (collapsed) "メディアパネルを開く" else "メディアパネルを畳む", { onToggle?.invoke() }, neon = neon, accent = accent) {
+            chevronIcon(up = !collapsed)
+        }
+    }
+
     @Composable
     fun Buttons(modifier: Modifier, arrangement: Arrangement.Horizontal) {
         Row(modifier, horizontalArrangement = arrangement, verticalAlignment = Alignment.CenterVertically) {
@@ -282,18 +295,29 @@ fun MediaCard(info: MediaInfo, s: LauncherSettings, modifier: Modifier = Modifie
             .border(if (neon) 1.5.dp else 1.dp, border, shape)
             .padding(if (compact) 8.dp else 12.dp),
     ) {
-        if (compact) {
+        if (collapsed) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Art(30.dp)
+                Column(Modifier.weight(1f)) {
+                    Text(info.title, style = TextStyle(color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Bold), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+                if (MediaButton.PLAY_PAUSE in buttons) MediaButtonView(MediaButton.PLAY_PAUSE, info, 0.66f, accent, neon)
+                Toggle()
+            }
+        } else if (compact) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Art(34.dp)
                 if (s.mediaShowTitle) Titles(Modifier.weight(1f)) else Spacer(Modifier.weight(1f))
                 Buttons(Modifier, Arrangement.spacedBy(6.dp))
+                Toggle()
             }
             if (s.mediaShowProgress) ProgressBar(info, accent, Modifier.padding(top = 6.dp))
         } else {
-            if (showTop) {
+            if (showTop || toggleable) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Art(46.dp)
                     Titles(Modifier.weight(1f))
+                    Toggle()
                 }
             }
             if (s.mediaShowProgress) ProgressBar(info, accent, Modifier.padding(top = if (showTop) 8.dp else 0.dp))
@@ -501,6 +525,16 @@ private fun DrawScope.seekIcon(forward: Boolean) {
     )
     drawLine(Color.White, Offset(w * 0.42f, h * 0.38f), Offset(w * 0.42f, h * 0.64f), sw)
     drawLine(Color.White, Offset(w * 0.58f, h * 0.38f), Offset(w * 0.58f, h * 0.64f), sw)
+}
+
+/** 開く（下向き）/ 畳む（上向き）の山形 */
+private fun DrawScope.chevronIcon(up: Boolean) {
+    val w = size.width; val h = size.height
+    val sw = w * 0.16f
+    val yTop = if (up) h * 0.3f else h * 0.7f
+    val yMid = if (up) h * 0.7f else h * 0.3f
+    drawLine(Color.White, Offset(w * 0.12f, yMid), Offset(w * 0.5f, yTop), sw, androidx.compose.ui.graphics.StrokeCap.Round)
+    drawLine(Color.White, Offset(w * 0.5f, yTop), Offset(w * 0.88f, yMid), sw, androidx.compose.ui.graphics.StrokeCap.Round)
 }
 
 private fun DrawScope.openIcon() {

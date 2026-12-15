@@ -750,6 +750,10 @@ private fun ClockTab(s: LauncherSettings, u: Update, data: LauncherData, vm: Lau
             "場所", MediaCardPlace.entries, s.mediaCardPlace, { it.label },
             "球体はなるべく動かさず、時計を縮めたり空いている所を使って収めます",
         ) { v -> u { it.copy(mediaCardPlace = v) } }
+        SwitchSetting(
+            "開く/畳むボタンを表示", s.mediaToggleButton,
+            "パネルの右上のボタンをタップすると、曲名と再生/一時停止だけの 1 行に畳めます",
+        ) { v -> u { it.copy(mediaToggleButton = v) } }
         SwitchSetting("曲名・アプリ名を表示", s.mediaShowTitle) { v -> u { it.copy(mediaShowTitle = v) } }
         SwitchSetting("ジャケット画像を表示", s.mediaCardArt) { v -> u { it.copy(mediaCardArt = v) } }
         SwitchSetting("再生位置のバーを表示", s.mediaShowProgress, "バーをタップするとその位置へ（アプリが対応していれば）") { v -> u { it.copy(mediaShowProgress = v) } }

@@ -1118,6 +1118,10 @@ data class LauncherSettings(
     val mediaWithoutAccess: Boolean = true,
     /** 一時停止してから何分間パネルを残すか（0 = すぐ消す） */
     val mediaKeepMinutes: Float = 10f,
+    /** パネルの右上に、タップで開く/畳むボタンを出す */
+    val mediaToggleButton: Boolean = true,
+    /** 畳んでいる（1 行だけ） */
+    val mediaCollapsed: Boolean = false,
     val clockScale: Float = 1f,
     val clockTapOpensAlarm: Boolean = true, // v1 の項目。v2 からは clockTapAction に移行
     val clockTapAction: GestureAction = GestureAction.ALARM,
