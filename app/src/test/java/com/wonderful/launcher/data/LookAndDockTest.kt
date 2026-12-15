@@ -96,6 +96,8 @@ class LookAndDockTest {
         assertEquals(MediaCardPlace.UNDER_CLOCK, old.mediaCardPlace)
         assertTrue(old.mediaWithoutAccess)
         assertTrue(old.mediaShowTitle)
+        assertTrue(old.mediaToggleButton)
+        assertFalse(old.mediaCollapsed)
         val d = BackupCodec.decode(
             """{"settings":{"mediaButtonScale":9,"mediaCardOpacity":-2,"mediaKeepMinutes":999,""" +
                 """"mediaButtons":["NEXT","NEXT","SEEK_FWD"],"mediaCardStyle":"NEON","mediaCardPlace":"ABOVE_DOCK"}}""",

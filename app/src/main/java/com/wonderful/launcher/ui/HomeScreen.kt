@@ -472,7 +472,9 @@ fun HomeScreen(vm: LauncherViewModel, onAddSystemWidget: AddSystemWidget) {
                     enter = fadeIn(tween(250)) + androidx.compose.animation.scaleIn(tween(250), initialScale = 0.92f),
                     exit = fadeOut(tween(200)) + androidx.compose.animation.scaleOut(tween(200), targetScale = 0.92f),
                 ) {
-                    lastMedia[0]?.let { MediaCard(it, s) }
+                    lastMedia[0]?.let {
+                        MediaCard(it, s, onToggle = { vm.updateSettings { st -> st.copy(mediaCollapsed = !st.mediaCollapsed) } })
+                    }
                 }
                 }
                 // 下部: ドック＋上スワイプの受付エリア
