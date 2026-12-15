@@ -718,6 +718,36 @@ data class CylinderConfig(
     val keepAlive: Boolean = true,
 )
 
+/** メディアパネルのボタン */
+enum class MediaButton(val label: String) {
+    VOL_DOWN("音量を下げる"),
+    PREV("前へ"),
+    PLAY_PAUSE("再生 / 一時停止"),
+    NEXT("次へ"),
+    VOL_UP("音量を上げる"),
+    OPEN("再生しているアプリを開く"),
+    SEEK_BACK("10秒戻す"),
+    SEEK_FWD("10秒進める"),
+}
+
+val DEFAULT_MEDIA_BUTTONS = listOf(
+    MediaButton.VOL_DOWN, MediaButton.PREV, MediaButton.PLAY_PAUSE,
+    MediaButton.NEXT, MediaButton.VOL_UP, MediaButton.OPEN,
+)
+
+/** メディアパネルの見た目 */
+enum class MediaCardStyle(val label: String) {
+    GLASS("ガラス"),
+    NEON("ネオン"),
+    COMPACT("コンパクト（1行）"),
+}
+
+/** メディアパネルの場所 */
+enum class MediaCardPlace(val label: String) {
+    UNDER_CLOCK("時計の下"),
+    ABOVE_DOCK("ドックの上"),
+}
+
 /** 最近の画面のタブ */
 enum class RecentTab(val label: String) {
     RECENT("最近"),
@@ -1071,6 +1101,23 @@ data class LauncherSettings(
     /** 動画や音楽を再生している時、時計の下にメディアの操作パネルを出す（「通知へのアクセス」が必要） */
     val mediaCard: Boolean = true,
     val mediaCardArt: Boolean = true,
+    /** メディアパネルに並べるボタン（この順で並ぶ） */
+    val mediaButtons: List<MediaButton> = DEFAULT_MEDIA_BUTTONS,
+    val mediaCardStyle: MediaCardStyle = MediaCardStyle.GLASS,
+    val mediaCardPlace: MediaCardPlace = MediaCardPlace.UNDER_CLOCK,
+    /** ボタンの大きさ（倍率） */
+    val mediaButtonScale: Float = 1f,
+    /** パネルとボタンの色（0 = テーマのピンク） */
+    val mediaCardColor: Long = 0L,
+    /** パネルの背景の濃さ */
+    val mediaCardOpacity: Float = 1f,
+    val mediaShowTitle: Boolean = true,
+    /** 再生位置のバー（タップでその位置へ） */
+    val mediaShowProgress: Boolean = true,
+    /** 「通知へのアクセス」が無くても、音が鳴っていればボタンだけのパネルを出す */
+    val mediaWithoutAccess: Boolean = true,
+    /** 一時停止してから何分間パネルを残すか（0 = すぐ消す） */
+    val mediaKeepMinutes: Float = 10f,
     val clockScale: Float = 1f,
     val clockTapOpensAlarm: Boolean = true, // v1 の項目。v2 からは clockTapAction に移行
     val clockTapAction: GestureAction = GestureAction.ALARM,

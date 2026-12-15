@@ -89,6 +89,26 @@ class LookAndDockTest {
     }
 
     @Test
+    fun mediaPanelDefaultsAndClamps() {
+        val old = LauncherSettings()
+        assertEquals(DEFAULT_MEDIA_BUTTONS, old.mediaButtons)
+        assertEquals(MediaCardStyle.GLASS, old.mediaCardStyle)
+        assertEquals(MediaCardPlace.UNDER_CLOCK, old.mediaCardPlace)
+        assertTrue(old.mediaWithoutAccess)
+        assertTrue(old.mediaShowTitle)
+        val d = BackupCodec.decode(
+            """{"settings":{"mediaButtonScale":9,"mediaCardOpacity":-2,"mediaKeepMinutes":999,""" +
+                """"mediaButtons":["NEXT","NEXT","SEEK_FWD"],"mediaCardStyle":"NEON","mediaCardPlace":"ABOVE_DOCK"}}""",
+        )
+        assertEquals(1.6f, d.settings.mediaButtonScale)
+        assertEquals(0f, d.settings.mediaCardOpacity)
+        assertEquals(60f, d.settings.mediaKeepMinutes)
+        assertEquals(listOf(MediaButton.NEXT, MediaButton.SEEK_FWD), d.settings.mediaButtons)
+        assertEquals(MediaCardStyle.NEON, d.settings.mediaCardStyle)
+        assertEquals(MediaCardPlace.ABOVE_DOCK, d.settings.mediaCardPlace)
+    }
+
+    @Test
     fun payPayIsPausedByDefault() {
         assertEquals(listOf(PAYPAY_PACKAGE), LauncherSettings().a11yPauseApps)
         assertTrue(LauncherSettings().a11yAutoResume)
