@@ -24,6 +24,7 @@ class ControllerAccessibilityService : AccessibilityService() {
         // ランチャーの画面ではランチャー側の表示を使う
         if (!cfg.hudOverlay || CylinderService.launcherVisible.value) { removeHud(); return }
         if (e is ControllerHub.HudEvent.Key && !e.hot) return
+        if (e is ControllerHub.HudEvent.Mode && !e.collecting && hudView == null) return
         val v = hudView ?: runCatching {
             val view = PadHudView(this)
             val lp = android.view.WindowManager.LayoutParams(
@@ -49,8 +50,37 @@ class ControllerAccessibilityService : AccessibilityService() {
         runCatching { getSystemService(android.view.WindowManager::class.java).removeView(v) }
     }
 
+    /** ホットキー中・待ち受け中だけ出す、スティック（ハット）の十字キーの受け口 */
+    private var captureView: PadCaptureView? = null
+    private val modeListener: (Boolean) -> Unit = { collecting ->
+        if (collecting && !CylinderService.launcherVisible.value) addCapture() else removeCapture()
+    }
+
+    private fun addCapture() {
+        if (captureView != null) return
+        runCatching {
+            val view = PadCaptureView(this) { code, down -> ControllerHub.handleSynthetic(this, code, down) }
+            val lp = android.view.WindowManager.LayoutParams(
+                1, 1,
+                android.view.WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
+                android.view.WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or
+                    android.view.WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
+                android.graphics.PixelFormat.TRANSLUCENT,
+            ).apply { gravity = android.view.Gravity.TOP or android.view.Gravity.START }
+            getSystemService(android.view.WindowManager::class.java).addView(view, lp)
+            captureView = view
+        }
+    }
+
+    private fun removeCapture() {
+        val v = captureView ?: return
+        captureView = null
+        runCatching { getSystemService(android.view.WindowManager::class.java).removeView(v) }
+    }
+
     override fun onServiceConnected() {
         instance = this
+        ControllerHub.modeListeners.add(modeListener)
         ControllerHub.hudListeners.add(hudListener)
         ControllerHub.reset()
         A11yGuard.onServiceBack(this)
@@ -63,7 +93,9 @@ class ControllerAccessibilityService : AccessibilityService() {
     override fun onUnbind(intent: android.content.Intent?): Boolean {
         if (instance === this) instance = null
         ControllerHub.hudListeners.remove(hudListener)
+        ControllerHub.modeListeners.remove(modeListener)
         removeHud()
+        removeCapture()
         ControllerHub.reset()
         scope?.cancel()
         return super.onUnbind(intent)
@@ -72,7 +104,9 @@ class ControllerAccessibilityService : AccessibilityService() {
     override fun onDestroy() {
         if (instance === this) instance = null
         ControllerHub.hudListeners.remove(hudListener)
+        ControllerHub.modeListeners.remove(modeListener)
         removeHud()
+        removeCapture()
         scope?.cancel()
         super.onDestroy()
     }

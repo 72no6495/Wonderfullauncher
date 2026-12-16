@@ -68,6 +68,11 @@ object ControllerHub {
         data class Key(val label: String, val down: Boolean, val hot: Boolean) : HudEvent
         /** コマンドを実行した（ok = 実行できた） */
         data class Fired(val text: String, val ok: Boolean) : HudEvent
+        /**
+         * ボタンを集めている状態が変わった。collecting = ホットキーを押している・待ち受け中、
+         * waitUntil = 待ち受けが終わる時刻（uptimeMillis。待ち受けでなければ 0）
+         */
+        data class Mode(val collecting: Boolean, val waitUntil: Long) : HudEvent
     }
 
     /** 表示の受け取り先（ランチャーの画面・ほかのアプリの上に重ねる表示） */
@@ -85,18 +90,72 @@ object ControllerHub {
         if (capture != null || tester != null || !isPad(e)) return false
         val down = e.action == KeyEvent.ACTION_DOWN
         if (!down && e.action != KeyEvent.ACTION_UP) return false
+        return onKey(context, e.keyCode, down, e.repeatCount, e.eventTime)
+    }
+
+    /**
+     * キーとして届かないボタン（ハットスイッチ・スティックの十字キー）を、十字キーのボタンとして調べる。
+     * ユーザー補助はスティックの動きを受け取れないので、ランチャーの画面と、待ち受け中に重ねる受け口から呼ぶ
+     */
+    fun handleSynthetic(context: Context, code: Int, down: Boolean): Boolean {
+        if (capture != null || tester != null) return false
+        return onKey(context, code, down, 0, android.os.SystemClock.uptimeMillis())
+    }
+
+    private var lastContext: Context? = null
+    private var wasCollecting = false
+    private var wasUntil = 0L
+
+    /** 待ち受けの時間切れ */
+    private val expireTask = Runnable {
+        val ctx = lastContext ?: return@Runnable
+        val data = LauncherStore.get(ctx).data.value
+        matcher.expire(android.os.SystemClock.uptimeMillis(), data.padBindings)?.let { fire(ctx, it, data.settings.controller) }
+        notifyMode()
+    }
+
+    @Synchronized
+    private fun onKey(context: Context, code: Int, down: Boolean, repeat: Int, time: Long): Boolean {
         val data = LauncherStore.get(context).data.value
         val cfg = data.settings.controller
-        val active = cfg.commands && !(data.padBindings.isEmpty() && e.keyCode != cfg.hotkey)
-        val r = if (active) matcher.onKey(e.keyCode, down, e.repeatCount, e.eventTime, cfg, data.padBindings) else PadCommandMatcher.Result(false)
-        if (e.repeatCount == 0) {
-            hud(HudEvent.Key(PadCommandMatcher.keyName(e.keyCode), down, active && (e.keyCode == cfg.hotkey || r.consume)))
+        val active = cfg.commands && !(data.padBindings.isEmpty() && code != cfg.hotkey)
+        val r = if (active) matcher.onKey(code, down, repeat, time, cfg, data.padBindings) else PadCommandMatcher.Result(false)
+        if (repeat == 0) {
+            hud(HudEvent.Key(PadCommandMatcher.keyName(code), down, active && (code == cfg.hotkey || r.consume)))
         }
+        lastContext = context.applicationContext
         r.fire?.let { b -> main.post { fire(context.applicationContext, b, cfg) } }
+        notifyMode()
         return r.consume
     }
 
-    fun reset() = matcher.reset()
+    /** 集めている状態が変わったら知らせ、待ち受けの時間切れを予約し直す */
+    private fun notifyMode() {
+        val collecting = matcher.collecting
+        val until = if (matcher.armed) matcher.armedUntil else 0L
+        main.removeCallbacks(expireTask)
+        if (matcher.armed) main.postDelayed(expireTask, (until - android.os.SystemClock.uptimeMillis()).coerceAtLeast(0L) + 30L)
+        if (collecting != wasCollecting || until != wasUntil) {
+            wasCollecting = collecting
+            wasUntil = until
+            hud(HudEvent.Mode(collecting, until))
+            modeListeners.forEach { runCatching { it(collecting) } }
+        }
+    }
+
+    /** ボタンを集め始めた・終えた時の受け取り先（ほかのアプリの上にスティックの受け口を出すため） */
+    val modeListeners = java.util.concurrent.CopyOnWriteArrayList<(Boolean) -> Unit>()
+
+    /** ホットキーを押している・待ち受け中（ボタンをコマンドの入力として集めている） */
+    val collecting: Boolean get() = matcher.collecting
+
+    /** 待ち受け・ホットキーを取り消す（戻るボタンなど） */
+    fun cancel() {
+        matcher.reset()
+        notifyMode()
+    }
+
+    fun reset() { matcher.reset(); notifyMode() }
 
     private fun fire(context: Context, b: PadBinding, cfg: com.wonderful.launcher.data.ControllerConfig) {
         val ok = ItemRunner.run(context, b.item)

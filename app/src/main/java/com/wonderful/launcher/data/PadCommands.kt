@@ -4,7 +4,8 @@ package com.wonderful.launcher.data
  * コントローラーのボタン入力から、登録したボタン・コマンドを見つける（画面や OS に依存しない部分）。
  *
  * - ホットキーを押している間のボタンは集めて飲み込み（ほかのアプリに届けない）、
- *   ホットキーを離した時に、集めた並びと同じ hold = true の登録を実行する
+ *   ボタンを離した時（またはホットキーを離した時）に、集めた並びと同じ hold = true の登録を実行する
+ * - 待ち受けが ON なら、ホットキーだけを押して離すと少しの間待ち受けに入り、その間のボタンも同じように扱う
  * - それ以外のボタンは届けたまま覚えておき、最後に押した並びが hold = false の登録と同じなら実行する
  *   （ボタンの間が [ControllerConfig.commandGapMs] より空いたら最初から）
  */
@@ -13,6 +14,12 @@ class PadCommandMatcher {
     data class Result(val consume: Boolean, val fire: PadBinding? = null)
 
     private var holding = false
+    /** 待ち受け中（ホットキーを押して離した後、[ControllerConfig.latchMs] の間ボタンを受け付ける） */
+    var armed = false
+        private set
+    /** 待ち受けが終わる時刻（ボタンを押すたびに延びる） */
+    var armedUntil = 0L
+        private set
     private val held = ArrayList<Int>()
     private val recent = ArrayList<Int>()
     private var lastTime = 0L
@@ -24,12 +31,21 @@ class PadCommandMatcher {
     private var holdTime = 0L
     /** ホットキーの直前に押した（まだ離していない）ボタンと押した時刻 */
     private val early = HashMap<Int, Long>()
+    /** 待ち受けを 2 回目のホットキーで終えた時、その「離した」で待ち受けに入り直さないため */
+    private var ignoreHotkeyUp = false
+    /** このホットキーの間にボタンを押したか（押していたら、離しても待ち受けに入らない） */
+    private var holdUsed = false
 
-    /** テスト画面用：ホットキーを押しているか・押しながら入れた並び・コマンドの途中の並び */
-    fun snapshot(): Triple<Boolean, List<Int>, List<Int>> = Triple(holding, held.toList(), recent.toList())
+    /** ホットキーを押している・待ち受け中（ボタンを集めている） */
+    val collecting: Boolean get() = holding || armed
+
+    /** テスト画面用：ホットキーを押している（待ち受け中も）か・押しながら入れた並び・コマンドの途中の並び */
+    fun snapshot(): Triple<Boolean, List<Int>, List<Int>> = Triple(holding || armed, held.toList(), recent.toList())
 
     fun reset() {
         holding = false
+        armed = false
+        ignoreHotkeyUp = false
         held.clear()
         pressing.clear()
         early.clear()
@@ -37,48 +53,93 @@ class PadCommandMatcher {
         swallowUp.clear()
     }
 
+    private fun exact(seq: List<Int>, bindings: List<PadBinding>) =
+        if (seq.isEmpty()) null else bindings.firstOrNull { it.hold && it.keys == seq }
+
+    private fun hasLonger(seq: List<Int>, bindings: List<PadBinding>) =
+        bindings.any { it.hold && it.keys.size > seq.size && it.keys.subList(0, seq.size) == seq }
+
+    /**
+     * 待ち受けの時間切れ（time が [armedUntil] を過ぎていたら終える）。
+     * もっと長い登録を待っていて、ここまでの並びと同じ登録があればそれを返す
+     */
+    fun expire(time: Long, bindings: List<PadBinding>): PadBinding? {
+        if (!armed || time < armedUntil) return null
+        armed = false
+        val seq = held.toList()
+        held.clear()
+        val hit = if (pressing.isEmpty()) exact(seq, bindings) else null
+        pressing.clear()
+        return hit
+    }
+
     fun onKey(code: Int, down: Boolean, repeat: Int, time: Long, cfg: ControllerConfig, bindings: List<PadBinding>): Result {
         // ホットキーの「離した」を取りこぼしていた時に、ずっと飲み込み続けないように
         if (holding && time - holdTime > STALE_HOLD_MS) { holding = false; held.clear(); pressing.clear() }
+        // 時間切れの待ち受けは終える（実行はタイマー側の expire で）
+        if (armed && time > armedUntil) { armed = false; held.clear(); pressing.clear() }
         if (code == cfg.hotkey) {
             if (down) {
                 if (repeat == 0) {
+                    if (armed) {
+                        // 待ち受け中にもう一度ホットキー：ここまでの並びで決定（何も無ければ取り消し）
+                        armed = false
+                        ignoreHotkeyUp = true
+                        val seq = held.toList()
+                        held.clear()
+                        pressing.clear()
+                        return Result(true, exact(seq, bindings))
+                    }
                     holding = true
+                    holdUsed = false
                     held.clear()
                     pressing.clear()
                     // ホットキーより少しだけ先に押したボタン（ほぼ同時押し）も、ホットキーと一緒に押したことにする
                     // （そのボタンの「押した」はもうアプリに届いているので、「離した」も届ける）
-                    early.filter { (_, t) -> time - t <= EARLY_MS }.forEach { (k, _) -> held += k; pressing += k }
+                    early.filter { (_, t) -> time - t <= EARLY_MS }.forEach { (k, _) -> held += k; pressing += k; holdUsed = true }
                 }
                 early.clear()
                 holdTime = time
                 return Result(true)
             }
+            if (ignoreHotkeyUp) { ignoreHotkeyUp = false; holding = false; return Result(true) }
             holding = false
             val seq = held.toList()
             held.clear()
+            // ホットキーだけを押して離した：待ち受けに入る（指を離してからボタンを押せる）
+            if (seq.isEmpty() && !holdUsed && cfg.hotkeyLatch) {
+                pressing.clear()
+                armed = true
+                armedUntil = time + cfg.latchMs
+                return Result(true)
+            }
             pressing.clear()
-            return Result(true, if (seq.isEmpty()) null else bindings.firstOrNull { it.hold && it.keys == seq })
+            return Result(true, exact(seq, bindings))
         }
-        if (holding) {
+        if (holding || armed) {
             holdTime = time
+            if (armed) armedUntil = time + cfg.latchMs
             if (down) {
                 if (repeat == 0 && held.size < 16) { held += code; pressing += code }
+                if (holding) holdUsed = true
                 swallowUp += code
                 return Result(true)
             }
             val swallowed = swallowUp.remove(code)
             pressing.remove(code)
-            // ボタンを全部離した時点で登録と同じ並びなら、ホットキーを押したままでもすぐ実行する
-            // （同じ並びで始まるもっと長い登録がある時だけ、ホットキーを離すまで待つ）
+            // ボタンを全部離した時点で登録と同じ並びなら、すぐ実行する
+            // （同じ並びで始まるもっと長い登録がある時だけ、続きを待つ）
             if (pressing.isEmpty() && held.isNotEmpty()) {
                 val seq = held.toList()
-                val exact = bindings.firstOrNull { it.hold && it.keys == seq }
-                val longer = bindings.any { it.hold && it.keys.size > seq.size && it.keys.subList(0, seq.size) == seq }
-                if (exact != null && !longer) {
+                val hit = exact(seq, bindings)
+                val longer = hasLonger(seq, bindings)
+                if (hit != null && !longer) {
                     held.clear()
-                    return Result(swallowed, exact)
+                    armed = false
+                    return Result(swallowed, hit)
                 }
+                // 待ち受け中に、どの登録にも当てはまらない並びになったら終える
+                if (armed && hit == null && !longer) { armed = false; held.clear() }
             }
             return Result(swallowed)
         }
