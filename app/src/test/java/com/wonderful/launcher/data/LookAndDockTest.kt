@@ -111,6 +111,20 @@ class LookAndDockTest {
     }
 
     @Test
+    fun controllerExtrasDefaultsAndClamps() {
+        val c = LauncherSettings().controller
+        assertTrue(c.stickFollowsDpad && c.hud)
+        assertFalse(c.hudOverlay)
+        assertEquals(HudCorner.BOTTOM_RIGHT, c.hudCorner)
+        assertTrue(LauncherSettings().pet.drone)
+        val d = BackupCodec.decode("""{"settings":{"controller":{"accel":99,"wobble":-3,"hudScale":0.1,"hudCorner":"TOP_LEFT"}}}""")
+        assertEquals(4f, d.settings.controller.accel)
+        assertEquals(0f, d.settings.controller.wobble)
+        assertEquals(0.6f, d.settings.controller.hudScale)
+        assertEquals(HudCorner.TOP_LEFT, d.settings.controller.hudCorner)
+    }
+
+    @Test
     fun payPayIsPausedByDefault() {
         assertEquals(listOf(PAYPAY_PACKAGE), LauncherSettings().a11yPauseApps)
         assertTrue(LauncherSettings().a11yAutoResume)

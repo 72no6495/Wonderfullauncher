@@ -112,6 +112,12 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
     /** パネル以外の小さな画面（見た目の変更など）が開いているか。開いている間はコントローラーで球体を動かさない */
     @Volatile var overlayOpen = false
 
+    /** 飼育モードのドローン：スティック（-1〜1）とボタン */
+    val petStick = MutableStateFlow(0f to 0f)
+    val petButtons = MutableSharedFlow<com.wonderful.launcher.ui.pets.DroneButton>(extraBufferCapacity = 8)
+    /** 飼育モードでシートなどを開いている（コントローラーのボタンは Android の標準の動きに任せる） */
+    @Volatile var petUiBusy = false
+
     /** HOME ボタンが押された回数。スフィアのリセットに使う */
     private val _homePresses = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
     val homePresses: SharedFlow<Unit> = _homePresses.asSharedFlow()

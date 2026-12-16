@@ -366,6 +366,37 @@ private fun PetRoom(
     val furnitureCount by rememberUpdatedState(roomFurniture.size)
     val hapticNow by rememberUpdatedState(cfg.haptic)
 
+    // ── コントローラーで操縦するドローン ──
+    var droneShown by remember { mutableStateOf(false) }
+    /** START でしまった時は、つながっていても出さない */
+    var droneHidden by remember { mutableStateOf(false) }
+    SideEffect { vm.petUiBusy = sheet != Sheet.NONE || widgetTarget != null }
+    LaunchedEffect(cfg.drone, running) {
+        if (!cfg.drone) { sim.showDrone(false); droneShown = false; return@LaunchedEffect }
+        if (!running) return@LaunchedEffect
+        // コントローラーがつながったら出す・外れたらしまう
+        while (true) {
+            val pad = com.wonderful.launcher.system.ControllerHub.connected().isNotEmpty()
+            if (!pad) droneHidden = false
+            sim.showDrone(pad && !droneHidden)
+            droneShown = sim.drone.active
+            kotlinx.coroutines.delay(2000)
+        }
+    }
+    LaunchedEffect(cfg.drone) {
+        if (!cfg.drone) return@LaunchedEffect
+        vm.petStick.collect { (x, y) -> sim.droneInput(x, y) }
+    }
+    LaunchedEffect(cfg.drone) {
+        if (!cfg.drone) return@LaunchedEffect
+        vm.petButtons.collect { b ->
+            sim.droneAction(b)
+            if (b == DroneButton.TOGGLE) droneHidden = !sim.drone.active
+            droneShown = sim.drone.active
+            if (hapticNow) view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+        }
+    }
+
     val insets = WindowInsets.systemBars
     Box(Modifier.fillMaxSize()) {
         Canvas(
@@ -457,7 +488,11 @@ private fun PetRoom(
                                 var lastTime = down.uptimeMillis
                                 val movingFur = fur?.takeIf { toolNow == Tool.FURNITURE || it.kind == FurnitureKind.BALL }
                                 val grab = movingFur?.let { Offset(it.x - start.x, it.y - start.y) } ?: Offset.Zero
-                                if (pet != null) sim.pickUp(pet)
+                                if (pet != null) {
+                                    // ドローンがつり下げていた子を指で取ったら、ドローンは離す
+                                    if (sim.drone.carrying === pet) sim.drone.carrying = null
+                                    sim.pickUp(pet)
+                                }
                                 val patted = HashMap<String, Long>()
                                 var lastFood = start
                                 var foodCount = 0
@@ -559,11 +594,30 @@ private fun PetRoom(
                     drawCircle(colors.accent.copy(alpha = 0.6f), sim.furnitureRadius(f) * 1.25f, Offset(f.x, f.y), style = androidx.compose.ui.graphics.drawscope.Stroke(unit * 1.5f))
                 }
             }
+            drawDrone(sim, colors, unit)
             drawParticles(sim, colors, emoji, unit, labelPaint)
             sim.pets.forEach { p ->
                 drawPetLabel(p, sim, appMap[p.key]?.label ?: "", cfg.showNames, colors, labelPaint, emoji, unit)
             }
             if (cfg.emotes) sim.pets.forEach { drawEmoteBalloon(it, sim, emoji, colors, unit) }
+        }
+
+        // ドローンの操作のヒント
+        if (droneShown && cfg.showHints) {
+            Box(
+                Modifier
+                    .align(Alignment.BottomStart)
+                    .windowInsetsPadding(WindowInsets.systemBars)
+                    .padding(12.dp),
+            ) {
+                Pill(theme, alpha = 0.85f) {
+                    RetroLabel(
+                        "🎮 ドローン  移動:十字/スティック  A:つかむ  B:エサ  X:風  Y:なでる  START:しまう",
+                        Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                        size = 11.sp, color = ui.text,
+                    )
+                }
+            }
         }
 
         // ── 家具として置いたウィジェット（本物のウィジェットを上に重ねる） ──
@@ -1080,6 +1134,10 @@ fun PetSettingsContent(s: LauncherSettings, vm: LauncherViewModel, inPetMode: Bo
     SliderSetting("音量", cfg.soundVolume, 0f..1f, format = { "${(it * 100).toInt()}%" }) { v -> u { it.copy(soundVolume = v) } }
     SwitchSetting("マナーモード中は鳴らさない", cfg.soundRespectSilent) { v -> u { it.copy(soundRespectSilent = v) } }
     SectionHeader("ふるまい")
+    SwitchSetting(
+        "コントローラーでドローンを操縦", cfg.drone,
+        "コントローラーがつながっていると、ドローンが出てきます。十字キー/スティックで移動、A:つかむ・はなす、B:エサ、X:風、Y:なでる、START:しまう/出す",
+    ) { v -> u { it.copy(drone = v) } }
     SwitchSetting("仲間どうしで遊ぶ", cfg.social, "おしゃべり・おにごっこ・ダンス・ハグ・あいさつ") { v -> u { it.copy(social = v) } }
     SwitchSetting("気持ちを吹き出しで出す", cfg.emotes, "うれしい・好き・おこ・びっくり・ねむい など") { v -> u { it.copy(emotes = v) } }
     SectionHeader("お世話")

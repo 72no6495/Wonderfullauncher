@@ -619,7 +619,29 @@ data class ControllerConfig(
     /** 回す向きを逆にする（左右・上下） */
     val invertX: Boolean = false,
     val invertY: Boolean = false,
+    /** スティックも十字キーの割り当てに従う（十字キーがスティックとして届くコントローラーのため） */
+    val stickFollowsDpad: Boolean = true,
+    /** 押し続けると段々速く回る（0 = 速くならない。値は最高で何倍ぶん上乗せするか） */
+    val accel: Float = 1f,
+    /** コントローラーで回した時のぷるぷる（アイコンの弾み）を強くする（0 = 設定どおり） */
+    val wobble: Float = 0.4f,
+    /** ランチャーでコントローラーを使った時、押したボタンを画面の端にネオンで出す */
+    val hud: Boolean = true,
+    /** ほかのアプリを使っている時、ホットキーを押したら重ねて表示する（コントローラー用のユーザー補助が必要） */
+    val hudOverlay: Boolean = false,
+    val hudCorner: HudCorner = HudCorner.BOTTOM_RIGHT,
+    val hudScale: Float = 1f,
+    /** ネオンの色（0 = シアン） */
+    val hudColor: Long = 0L,
 )
+
+/** ボタン表示を出す画面の角 */
+enum class HudCorner(val label: String) {
+    TOP_LEFT("左上"),
+    TOP_RIGHT("右上"),
+    BOTTOM_LEFT("左下"),
+    BOTTOM_RIGHT("右下"),
+}
 
 /** コントローラーでホーム画面にできること */
 enum class HomePadAction(val label: String) {
@@ -929,6 +951,8 @@ data class PetConfig(
     val autoBacteria: Boolean = true,
     /** 左上に操作のヒントを出す */
     val showHints: Boolean = true,
+    /** コントローラーがつながっている時、ドローンを出してコントローラーで操縦する */
+    val drone: Boolean = true,
 )
 
 /** 飼っているアプリ 1 体 */

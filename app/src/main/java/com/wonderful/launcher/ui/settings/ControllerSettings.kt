@@ -117,6 +117,40 @@ fun ControllerSettings(
         }
         SwitchSetting("左右を逆にする", c.invertX) { v -> vm.updateSettings { it.copy(controller = it.controller.copy(invertX = v)) } }
         SwitchSetting("上下を逆にする", c.invertY) { v -> vm.updateSettings { it.copy(controller = it.controller.copy(invertY = v)) } }
+        SwitchSetting(
+            "スティックも十字キーの割り当てに従う", c.stickFollowsDpad,
+            "スティックを右に倒す＝十字キーの → に割り当てた動作。十字キーがスティックとして届くコントローラー（8BitDo Micro など）でも、割り当てどおりに回ります",
+        ) { v -> vm.updateSettings { it.copy(controller = it.controller.copy(stickFollowsDpad = v)) } }
+        SliderSetting(
+            "押し続けた時の加速", c.accel, 0f..4f, "押し続けると約 2 秒かけて段々速くなります。0 で加速しない",
+            format = { if (it < 0.05f) "なし" else "最高 %.1f倍".format(1f + it) },
+        ) { v -> vm.updateSettings { it.copy(controller = it.controller.copy(accel = v)) } }
+        SliderSetting(
+            "コントローラーで回した時のぷるぷる", c.wobble, 0f..1f, "大きいほどアイコンが遅れてついてきて、ぷるぷる弾みます。0 でふだんの設定のまま",
+            format = { "${(it * 100).toInt()}%" },
+        ) { v -> vm.updateSettings { it.copy(controller = it.controller.copy(wobble = v)) } }
+
+        SectionHeader("押したボタンの表示")
+        SwitchSetting(
+            "押したボタンを画面の端にネオンで出す", c.hud,
+            "ランチャー（ホーム画面・飼育モード）でコントローラーを使った時",
+        ) { v -> vm.updateSettings { it.copy(controller = it.controller.copy(hud = v)) } }
+        SwitchSetting(
+            "ほかのアプリでもホットキーで重ねて表示", c.hudOverlay,
+            "ほかのアプリを使っている時にホットキーを押すと、押したボタンと実行したコマンドを重ねて出します（コントローラー用のユーザー補助が必要）",
+        ) { v -> vm.updateSettings { it.copy(controller = it.controller.copy(hudOverlay = v)) } }
+        if (c.hud || c.hudOverlay) {
+            ChoiceSetting("表示する場所", com.wonderful.launcher.data.HudCorner.entries, c.hudCorner, { it.label }) { v ->
+                vm.updateSettings { it.copy(controller = it.controller.copy(hudCorner = v)) }
+            }
+            SliderSetting("表示の大きさ", c.hudScale, 0.6f..2f, format = { "${(it * 100).toInt()}%" }) { v ->
+                vm.updateSettings { it.copy(controller = it.controller.copy(hudScale = v)) }
+            }
+            SwitchSetting("ネオンの色をシアンにする", c.hudColor == 0L, "OFF にすると好きな色を選べます") { v ->
+                vm.updateSettings { it.copy(controller = it.controller.copy(hudColor = if (v) 0L else 0xFFFF3EA5)) }
+            }
+            if (c.hudColor != 0L) ColorSetting("ネオンの色", c.hudColor) { v -> vm.updateSettings { it.copy(controller = it.controller.copy(hudColor = v)) } }
+        }
 
         SectionHeader("ボタンの割り当て")
         RetroLabel(
@@ -207,7 +241,7 @@ fun ControllerSettings(
                 RetroButton("コマンド（そのまま入力）", { hold = false; keys.clear() }, color = p.cyan, filled = !hold)
             }
             RetroLabel(
-                if (hold) "${PadCommandMatcher.keyName(c.hotkey)} を押しながら、下で記録したボタンを順に押して離すと実行（例: ${PadCommandMatcher.keyName(c.hotkey)}＋A）"
+                if (hold) "${PadCommandMatcher.keyName(c.hotkey)} を押しながら、下で記録したボタンを順に押して、ボタンを離すと実行（ホットキーは押したままでも離してもOK。例: ${PadCommandMatcher.keyName(c.hotkey)}＋A）"
                 else "記録したボタンを、この順に続けて押すと実行（例: ↑ ↑ ↓ ↓ A）。ボタンはほかのアプリにもそのまま届きます",
                 size = 11.sp, color = p.text.copy(alpha = 0.6f), maxLines = 3,
             )

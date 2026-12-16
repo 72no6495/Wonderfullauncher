@@ -64,6 +64,36 @@ class Particle(
     val t: Float get() = (age / life).coerceIn(0f, 1f)
 }
 
+/** コントローラーのボタン → ドローンの操作 */
+enum class DroneButton { GRAB, FOOD, GUST, PAT, TOGGLE }
+
+/**
+ * 飼育モードでコントローラーから操縦するドローン。
+ * (x, y) は床の上の位置（影の位置）で、本体は [altitude] だけ上に浮いて見える
+ */
+class Drone {
+    var active = false
+    var x = 0f
+    var y = 0f
+    var vx = 0f
+    var vy = 0f
+    /** スティックの入力（-1〜1） */
+    var inX = 0f
+    var inY = 0f
+    /** 傾き（-1〜1、進む向きに傾く） */
+    var tilt = 0f
+    /** プロペラの回転（ラジアン） */
+    var rotor = 0f
+    /** つり下げている子 */
+    var carrying: Pet? = null
+    /** 風・なでビーム・登場の演出の残り時間 */
+    var gust = 0f
+    var beam = 0f
+    var appear = 0f
+    /** 近くの子が見に来るまでの時間 */
+    var curiousTimer = 2f
+}
+
 class Food(val id: Int, var x: Float, var y: Float) {
     /** 体内モードの大腸菌：泳ぐ速さ・向き・つかまっているか */
     var vx = 0f
@@ -228,6 +258,9 @@ class PetSim(seed: Int = 7) {
     private var spawnTimer = 8f
     var time = 0f
         private set
+
+    /** コントローラーで操縦するドローン */
+    val drone = Drone()
 
     val floorY: Float get() = bottom - (bottom - top) * 0.06f
 
@@ -458,6 +491,151 @@ class PetSim(seed: Int = 7) {
         sfx(Sfx.PLOP, p.x, p.voice)
     }
 
+    // ── ドローン ──
+
+    /** ドローンの本体が浮いている高さ（px） */
+    val droneAltitude: Float get() = radius * 2.2f
+
+    /** ドローンを出す / しまう */
+    fun showDrone(on: Boolean) {
+        val d = drone
+        if (on == d.active) return
+        if (on) {
+            d.active = true
+            d.x = (left + right) / 2f
+            d.y = top + (bottom - top) * 0.35f
+            d.vx = 0f; d.vy = 0f
+            d.appear = 1f
+            sfx(Sfx.BLIP, d.x, 1.3f)
+        } else {
+            droneDrop()
+            d.active = false
+            d.inX = 0f; d.inY = 0f
+        }
+    }
+
+    fun droneInput(x: Float, y: Float) {
+        drone.inX = x.coerceIn(-1f, 1f)
+        drone.inY = y.coerceIn(-1f, 1f)
+    }
+
+    /** ドローンのボタン操作 */
+    fun droneAction(b: DroneButton) {
+        if (b == DroneButton.TOGGLE) { showDrone(!drone.active); return }
+        if (!drone.active) { showDrone(true); return }
+        when (b) {
+            DroneButton.GRAB -> if (drone.carrying != null) droneDrop() else droneGrab()
+            DroneButton.FOOD -> dropFood(drone.x, drone.y)
+            DroneButton.GUST -> droneGust()
+            DroneButton.PAT -> dronePat()
+            DroneButton.TOGGLE -> Unit
+        }
+    }
+
+    /** ドローンの真下にいる子（いちばん近い子） */
+    fun petUnderDrone(reach: Float = radius * 1.8f): Pet? =
+        pets.filter { it.mood != Mood.CARRIED && hypot(it.x - drone.x, it.y - drone.y) < reach }
+            .minByOrNull { hypot(it.x - drone.x, it.y - drone.y) }
+
+    private fun droneGrab() {
+        val p = petUnderDrone() ?: run { sfx(Sfx.BLIP, drone.x, 0.7f, 0.5f); return }
+        pickUp(p)
+        drone.carrying = p
+    }
+
+    private fun droneDrop() {
+        val p = drone.carrying ?: return
+        drone.carrying = null
+        if (p.mood == Mood.CARRIED) release(p)
+    }
+
+    /** 風を起こす：近くの子はびっくりして離れ、ボールは転がっていく */
+    private fun droneGust() {
+        val d = drone
+        d.gust = 1f
+        sfx(Sfx.KICK, d.x, 0.6f, 0.8f)
+        val reach = radius * 5f
+        pets.forEach { p ->
+            if (p === d.carrying || p.mood == Mood.CARRIED) return@forEach
+            val dx = p.x - d.x
+            val dy = p.y - d.y
+            val dist = hypot(dx, dy)
+            if (dist > reach) return@forEach
+            val nx = if (dist > 1f) dx / dist else rnd.range(-1f, 1f)
+            val ny = if (dist > 1f) dy / dist else rnd.range(-1f, 1f)
+            val power = 1f - dist / reach
+            if (p.mood == Mood.EAT) { p.x += nx * radius * 0.3f * power; p.y += ny * radius * 0.3f * power; clampPet(p); return@forEach }
+            endSocial(p)
+            p.targetFood = null
+            setMood(p, Mood.WANDER, 2.5f)
+            p.targetFurniture = null
+            p.targetX = p.x + nx * radius * (2f + 4f * power)
+            p.targetY = p.y + ny * radius * (2f + 4f * power)
+            clampTarget(p)
+            p.vx += nx * radius * 6f * power
+            p.vy += ny * radius * 6f * power
+            emote(p, if (rnd.nextBoolean()) Emote.SURPRISED else Emote.SWEAT, 1.3f, sound = rnd.nextFloat() < 0.4f)
+        }
+        furniture.forEach { f ->
+            if (!rolls(f.kind)) return@forEach
+            val dx = f.x - d.x
+            val dy = f.y - d.y
+            val dist = hypot(dx, dy)
+            if (dist > reach || dist < 1f) return@forEach
+            val power = 1f - dist / reach
+            f.vx += dx / dist * radius * 10f * power
+            f.vy += dy / dist * radius * 10f * power
+        }
+        repeat(8) {
+            val a = it / 8f * 2f * PI.toFloat()
+            particles += Particle(if (aquarium) FxKind.BUBBLE else FxKind.LEAF, d.x + cos(a) * radius, d.y + sin(a) * radius * 0.6f, cos(a) * radius * 3f, sin(a) * radius * 2f, rnd.range(0.8f, 1.3f), rnd.range(0.5f, 0.9f))
+        }
+        trimParticles()
+    }
+
+    /** なでビーム：真下の子をなでる */
+    private fun dronePat() {
+        drone.beam = 0.7f
+        val p = petUnderDrone(radius * 2.2f)
+        if (p != null) pat(p) else sfx(Sfx.BLIP, drone.x, 1.6f, 0.5f)
+    }
+
+    private fun stepDrone(dt: Float) {
+        val d = drone
+        d.rotor += dt * (if (d.active) 40f else 0f)
+        d.gust = max(0f, d.gust - dt * 1.6f)
+        d.beam = max(0f, d.beam - dt * 1.5f)
+        d.appear = max(0f, d.appear - dt * 1.5f)
+        if (!d.active) return
+        // 入力の向きへ加速し、離すとふわっと止まる
+        val maxSpeed = radius * 7f
+        val k = min(1f, dt * 4f)
+        d.vx += (d.inX * maxSpeed - d.vx) * k
+        d.vy += (d.inY * maxSpeed - d.vy) * k
+        d.x = (d.x + d.vx * dt).coerceIn(left, right)
+        d.y = (d.y + d.vy * dt).coerceIn(top + droneAltitude * 0.6f, if (aquarium) floorY else bottom)
+        d.tilt += ((d.vx / maxSpeed).coerceIn(-1f, 1f) - d.tilt) * min(1f, dt * 6f)
+        // つり下げている子を運ぶ（ほかの理由で降りていたら離す）
+        d.carrying?.let { p ->
+            if (p.mood != Mood.CARRIED || p !in pets) d.carrying = null
+            else carry(p, d.x, d.y, dt)
+        }
+        // ときどき近くの子が見に来る
+        d.curiousTimer -= dt
+        if (d.curiousTimer <= 0f) {
+            d.curiousTimer = rnd.range(4f, 9f)
+            pets.filter { it.mood == Mood.IDLE || it.mood == Mood.WANDER }
+                .filter { hypot(it.x - d.x, it.y - d.y) < (right - left) * 0.5f }
+                .randomOrNull(rnd)?.let { p ->
+                    setMood(p, Mood.CURIOUS, 3f)
+                    p.targetX = d.x + rnd.range(-radius, radius) * 2f
+                    p.targetY = d.y + rnd.range(-radius, radius) * 2f
+                    clampTarget(p)
+                    emote(p, listOf(Emote.SURPRISED, Emote.CONFUSED, Emote.IDEA, Emote.MUSIC).random(rnd), 1.4f, sound = false)
+                }
+        }
+    }
+
     // ── 1 フレーム進める ──
 
     fun step(dtIn: Float) {
@@ -467,6 +645,7 @@ class PetSim(seed: Int = 7) {
         stepFood(dt)
         stepFurniture(dt)
         pets.forEach { stepPet(it, dt) }
+        stepDrone(dt)
         separate()
         stepParticles(dt)
     }

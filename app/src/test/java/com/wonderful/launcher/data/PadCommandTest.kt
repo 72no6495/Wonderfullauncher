@@ -27,11 +27,74 @@ class PadCommandTest {
         val ad = m.onKey(a, true, 0, 10, cfg, list)
         assertTrue("buttons while holding are swallowed", ad.consume)
         assertNull(ad.fire)
-        assertTrue(m.onKey(a, false, 0, 20, cfg, list).consume)
-        val rel = m.onKey(109, false, 0, 30, cfg, list)
-        assertEquals(openApp, rel.fire)
+        // ボタンを離した時点で実行（ホットキーは押したまま）
+        val aUp = m.onKey(a, false, 0, 20, cfg, list)
+        assertTrue(aUp.consume)
+        assertEquals(openApp, aUp.fire)
+        // ホットキーを後で離しても二重には動かない
+        assertNull(m.onKey(109, false, 0, 900, cfg, list).fire)
         // 離した後の A はふつうに届く
         assertFalse(m.onKey(a, true, 0, 40, cfg, list).consume)
+    }
+
+    @Test
+    fun hotkeyReleasedFirstStillFires() {
+        val m = PadCommandMatcher()
+        val list = listOf(openApp)
+        m.onKey(109, true, 0, 0, cfg, list)
+        m.onKey(a, true, 0, 10, cfg, list)
+        // ホットキーを先に離す
+        assertEquals(openApp, m.onKey(109, false, 0, 500, cfg, list).fire)
+        // A の「離した」は飲み込み、二重に動かない
+        val aUp = m.onKey(a, false, 0, 800, cfg, list)
+        assertTrue(aUp.consume)
+        assertNull(aUp.fire)
+    }
+
+    @Test
+    fun holdingHotkeyCanRunTwice() {
+        val m = PadCommandMatcher()
+        val list = listOf(openApp)
+        m.onKey(109, true, 0, 0, cfg, list)
+        assertEquals(openApp, press(m, a, 10, list).fire)
+        assertEquals(openApp, press(m, a, 400, list).fire)
+        assertNull(m.onKey(109, false, 0, 900, cfg, list).fire)
+    }
+
+    @Test
+    fun longerHoldBindingWaitsForMore() {
+        val m = PadCommandMatcher()
+        val ab = PadBinding(listOf(a, b), CylinderItem(action = CylinderAction.CAMERA), hold = true)
+        val list = listOf(openApp, ab)
+        m.onKey(109, true, 0, 0, cfg, list)
+        assertNull(press(m, a, 10, list).fire)
+        assertEquals(ab, press(m, b, 300, list).fire)
+        // A だけでホットキーを離すと A の登録
+        m.onKey(109, false, 0, 600, cfg, list)
+        m.onKey(109, true, 0, 1000, cfg, list)
+        assertNull(press(m, a, 1010, list).fire)
+        assertEquals(openApp, m.onKey(109, false, 0, 1500, cfg, list).fire)
+    }
+
+    @Test
+    fun buttonPressedJustBeforeHotkeyCounts() {
+        val m = PadCommandMatcher()
+        val list = listOf(openApp)
+        assertFalse(m.onKey(a, true, 0, 0, cfg, list).consume)
+        m.onKey(109, true, 0, 60, cfg, list)
+        // 先に押した A の「離した」はアプリに届ける（押したが届いているので）
+        val aUp = m.onKey(a, false, 0, 200, cfg, list)
+        assertFalse(aUp.consume)
+        assertEquals(openApp, aUp.fire)
+    }
+
+    @Test
+    fun staleHoldIsForgotten() {
+        val m = PadCommandMatcher()
+        val list = listOf(openApp)
+        m.onKey(109, true, 0, 0, cfg, list)
+        // ホットキーの「離した」を取りこぼした後のボタンは、ふつうに届く
+        assertFalse(m.onKey(a, true, 0, 60_000, cfg, list).consume)
     }
 
     @Test
@@ -124,5 +187,34 @@ class PadCommandTest {
         val (holding, held, _) = m.snapshot()
         assertTrue(holding)
         assertEquals(listOf(96), held)
+    }
+
+    @Test
+    fun stickFollowsDpadBindings() {
+        val cfg = ControllerConfig()
+        // 初期の割り当て：右に倒す = 右へ回す（-x）、上 = 上へ（+y）
+        assertEquals(-1f to 0f, PadCommandMatcher.stickRotation(cfg, 1f, 0f))
+        assertEquals(0f to 1f, PadCommandMatcher.stickRotation(cfg, 0f, -1f))
+        // 十字キーの左右を入れ替えると、スティックの向きも入れ替わる
+        var keys = PadCommandMatcher.assign(cfg.homeKeys, HomePadAction.ROTATE_LEFT, 22)
+        keys = PadCommandMatcher.assign(keys, HomePadAction.ROTATE_RIGHT, 21)
+        val swapped = cfg.copy(homeKeys = keys)
+        assertEquals(1f to 0f, PadCommandMatcher.stickRotation(swapped, 1f, 0f))
+        assertEquals(-0.5f to 0f, PadCommandMatcher.stickRotation(swapped, -0.5f, 0f))
+        // 回転以外を割り当てた向きでは回らない
+        val launchRight = cfg.copy(homeKeys = PadCommandMatcher.assign(cfg.homeKeys, HomePadAction.LAUNCH, 22))
+        assertEquals(0f to 0f, PadCommandMatcher.stickRotation(launchRight, 1f, 0f))
+        // 従わない設定なら昔どおり
+        assertEquals(-1f to 0f, PadCommandMatcher.stickRotation(swapped.copy(stickFollowsDpad = false), 1f, 0f))
+    }
+
+    @Test
+    fun accelerationRampsUp() {
+        assertEquals(1f, PadCommandMatcher.accelFactor(2f, 0f))
+        assertEquals(1f, PadCommandMatcher.accelFactor(2f, 0.3f))
+        val mid = PadCommandMatcher.accelFactor(2f, 1.5f)
+        assertTrue(mid > 1f && mid < 3f)
+        assertEquals(3f, PadCommandMatcher.accelFactor(2f, 5f))
+        assertEquals(1f, PadCommandMatcher.accelFactor(0f, 5f))
     }
 }
