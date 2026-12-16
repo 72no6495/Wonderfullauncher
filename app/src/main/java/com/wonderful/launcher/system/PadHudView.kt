@@ -35,6 +35,8 @@ class PadHudView(context: Context) : View(context) {
     private var banner: String? = null
     private var bannerOk = true
     private var bannerAt = 0L
+    /** 待ち受けが終わる時刻（0 = 待ち受けていない） */
+    private var waitUntil = 0L
 
     private val dp = resources.displayMetrics.density
     private val fill = Paint(Paint.ANTI_ALIAS_FLAG)
@@ -78,12 +80,14 @@ class PadHudView(context: Context) : View(context) {
         when (e) {
             is ControllerHub.HudEvent.Key -> if (e.down) press(e.label, e.hot) else release(e.label)
             is ControllerHub.HudEvent.Fired -> banner(e.text, e.ok)
+            is ControllerHub.HudEvent.Mode -> { waitUntil = e.waitUntil; invalidate() }
         }
     }
 
     fun clear() {
         chips.clear()
         banner = null
+        waitUntil = 0L
         invalidate()
     }
 
@@ -105,9 +109,10 @@ class PadHudView(context: Context) : View(context) {
         val t = now()
         chips.removeAll { chipAlpha(it, t) <= 0f }
         if (bannerAlpha(t) <= 0f) banner = null
-        if (chips.isEmpty() && banner == null) {
+        if (waitUntil != 0L && t > waitUntil + 300L) waitUntil = 0L
+        if (chips.isEmpty() && banner == null && waitUntil == 0L) {
             // 描いている途中で窓を片付けないよう、あとで（その間に新しく出ていなければ）
-            if (onEmpty != null) post { if (chips.isEmpty() && banner == null) onEmpty?.invoke() }
+            if (onEmpty != null) post { if (chips.isEmpty() && banner == null && waitUntil == 0L) onEmpty?.invoke() }
             return
         }
         val s = scale.coerceIn(0.6f, 2f) * dp
@@ -138,6 +143,23 @@ class PadHudView(context: Context) : View(context) {
             text.setShadowLayer(6f * s, 0f, 0f, withAlpha(if (c.hot) NEON_PINK else color, a))
             canvas.drawText(c.label, cx, cy - (text.descent() + text.ascent()) / 2, text)
             x += w + gap
+        }
+
+        // 待ち受け中：残り時間と、ボタンを押してね の札
+        if (waitUntil != 0L) {
+            val left = ((waitUntil - t) / 1000f).coerceAtLeast(0f)
+            val label = "⌨ コマンド待ち %.1fs".format(left)
+            text.textSize = 13f * s
+            val w = text.measureText(label) + pad * 2
+            val by = if (bottom) rowY - (h + gap) * 2 else rowY + (h + gap) * 2
+            val bx = if (right) width - mx - w else mx
+            rect.set(bx, by, bx + w, by + h)
+            val pulse = 0.75f + 0.25f * kotlin.math.sin(t / 140f).toFloat()
+            neon(canvas, rect, NEON_PINK, pulse, true)
+            text.color = Color.WHITE
+            text.alpha = 255
+            text.setShadowLayer(6f * s, 0f, 0f, NEON_PINK)
+            canvas.drawText(label, rect.centerX(), rect.centerY() - (text.descent() + text.ascent()) / 2, text)
         }
 
         // 実行したコマンドの名前

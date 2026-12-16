@@ -217,4 +217,91 @@ class PadCommandTest {
         assertEquals(3f, PadCommandMatcher.accelFactor(2f, 5f))
         assertEquals(1f, PadCommandMatcher.accelFactor(0f, 5f))
     }
+
+    private val latchCfg = cfg.copy(hotkeyLatch = true, latchMs = 3000)
+
+    private fun pressL(m: PadCommandMatcher, code: Int, t: Long, list: List<PadBinding>): PadCommandMatcher.Result {
+        val d = m.onKey(code, true, 0, t, latchCfg, list)
+        val u = m.onKey(code, false, 0, t + 10, latchCfg, list)
+        return if (u.fire != null) u else d.copy(consume = d.consume || u.consume)
+    }
+
+    @Test
+    fun latchLetsYouReleaseHotkeyFirst() {
+        val m = PadCommandMatcher()
+        val list = listOf(openApp)
+        // ホットキーだけを押して離す → 待ち受け
+        pressL(m, 109, 0, list)
+        assertTrue(m.armed && m.collecting)
+        // 指を離してから A
+        val r = pressL(m, a, 1500, list)
+        assertTrue(r.consume)
+        assertEquals(openApp, r.fire)
+        assertFalse(m.armed)
+        // 待ち受けが終わった後の A はふつうに届く
+        assertFalse(pressL(m, a, 2000, list).consume)
+    }
+
+    @Test
+    fun latchTimesOut() {
+        val m = PadCommandMatcher()
+        val list = listOf(openApp)
+        pressL(m, 109, 0, list)
+        assertNull(m.expire(1000, list))
+        assertTrue(m.armed)
+        assertNull(m.expire(3100, list))
+        assertFalse(m.armed)
+        assertFalse(pressL(m, a, 3200, list).consume)
+    }
+
+    @Test
+    fun latchWaitsForLongerThenFiresOnTimeoutOrHotkey() {
+        val m = PadCommandMatcher()
+        val ab = PadBinding(listOf(a, b), CylinderItem(action = CylinderAction.CAMERA), hold = true)
+        val list = listOf(openApp, ab)
+        pressL(m, 109, 0, list)
+        assertNull(pressL(m, a, 500, list).fire)
+        // 時間切れで、ここまでの並び（A）を実行
+        assertEquals(openApp, m.expire(500 + 10 + 3000, list))
+        // もう一度：A のあとホットキーで決定
+        pressL(m, 109, 5000, list)
+        pressL(m, a, 5200, list)
+        assertEquals(openApp, m.onKey(109, true, 0, 5400, latchCfg, list).fire)
+        assertTrue(m.onKey(109, false, 0, 5450, latchCfg, list).consume)
+        // 決定のホットキーを離しても、待ち受けに入り直さない
+        assertFalse(m.armed)
+        // A → B なら長い方
+        pressL(m, 109, 6000, list)
+        pressL(m, a, 6100, list)
+        assertEquals(ab, pressL(m, b, 6300, list).fire)
+    }
+
+    @Test
+    fun latchWrongButtonEnds() {
+        val m = PadCommandMatcher()
+        val list = listOf(openApp)
+        pressL(m, 109, 0, list)
+        val r = pressL(m, b, 200, list)
+        assertTrue(r.consume)
+        assertNull(r.fire)
+        assertFalse(m.armed)
+    }
+
+    @Test
+    fun holdWithButtonDoesNotLatch() {
+        val m = PadCommandMatcher()
+        val list = listOf(openApp)
+        m.onKey(109, true, 0, 0, latchCfg, list)
+        assertEquals(openApp, pressL(m, a, 10, list).fire)
+        m.onKey(109, false, 0, 100, latchCfg, list)
+        assertFalse(m.armed)
+    }
+
+    @Test
+    fun latchDefaultsAndClamps() {
+        assertFalse(ControllerConfig().hotkeyLatch)
+        val d = BackupCodec.decode("""{"settings":{"controller":{"hotkeyLatch":true,"latchMs":99}}}""")
+        assertTrue(d.settings.controller.hotkeyLatch)
+        assertEquals(1000, d.settings.controller.latchMs)
+    }
 }

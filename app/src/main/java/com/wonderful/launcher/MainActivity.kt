@@ -123,6 +123,8 @@ class MainActivity : ComponentActivity() {
             }
             // ユーザー補助で受け取っていない時は、ランチャーを開いている間だけここでコマンドを調べる
             if (!com.wonderful.launcher.system.ControllerAccessibilityService.filtering && ControllerHub.handleCommand(this, event)) return true
+            // ユーザー補助が受け取った時も、待ち受け中のボタンはここでも止める（念のため）
+            if (ControllerHub.collecting && event.keyCode != KeyEvent.KEYCODE_BACK) return true
             if (inPetMode) { if (handlePetPad(event)) return true }
             else if (handleHomeNav(event)) return true
         }
@@ -283,7 +285,8 @@ class MainActivity : ComponentActivity() {
         val homeOk = !inPetMode && cfg.homeNav && vm.panel.value == Panel.NONE && vm.menuApp.value == null && !vm.overlayOpen
         fun asKey(code: Int, down: Boolean, fromStick: Boolean) {
             if (capture != null) { if (down) capture(code); return }
-            ControllerHub.hud(ControllerHub.HudEvent.Key(com.wonderful.launcher.data.PadCommandMatcher.keyName(code), down, false))
+            // ホットキー＋十字キーのコマンドにも使う（ボタン表示もここから出る）。ホットキー中・待ち受け中は飲み込む
+            if (ControllerHub.handleSynthetic(this, code, down)) return
             val k = KeyEvent(if (down) KeyEvent.ACTION_DOWN else KeyEvent.ACTION_UP, code)
             when {
                 inPetMode -> if (!fromStick) handlePetPad(k)
@@ -301,6 +304,11 @@ class MainActivity : ComponentActivity() {
         if (inPetMode) {
             petStickRaw = ax to ay
             pushPetStick()
+            return true
+        }
+        if (homeOk && ControllerHub.collecting) {
+            // ホットキー中・待ち受け中はスティックで球体を回さない（コマンドの入力に使う）
+            if (stickRot != (0f to 0f)) { stickRot = 0f to 0f; pushStick() }
             return true
         }
         if (homeOk) {

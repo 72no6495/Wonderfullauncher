@@ -213,6 +213,15 @@ fun ControllerSettings(
             )
         }
         RetroLabel("ホットキーは、押している間ほかのアプリに届かなくなります。ゲームであまり使わないボタン（★・HOME・SELECT など）がおすすめ", size = 11.sp, color = p.text.copy(alpha = 0.6f), maxLines = 3)
+        SwitchSetting(
+            "ホットキーを押して離すと待ち受ける", c.hotkeyLatch,
+            "ホットキーだけを押して離すと、少しの間コマンド待ちになります。指を離してから登録したボタンを押せば実行（同時押しが要らない）。もう一度ホットキーで決定、戻るで取り消し",
+        ) { v -> vm.updateSettings { it.copy(controller = it.controller.copy(hotkeyLatch = v)) } }
+        if (c.hotkeyLatch) {
+            SliderSetting("待ち受ける時間", c.latchMs.toFloat(), 1000f..15000f, "ボタンを押すたびにここから数え直します", format = { "%.1f秒".format(it / 1000f) }) { v ->
+                vm.updateSettings { it.copy(controller = it.controller.copy(latchMs = (v / 500f).toInt() * 500)) }
+            }
+        }
         SliderSetting("コマンドのボタンの間隔", c.commandGapMs.toFloat(), 300f..4000f, "これより間が空くと最初からやり直し", format = { "%.1f秒".format(it / 1000f) }) { v ->
             vm.updateSettings { it.copy(controller = it.controller.copy(commandGapMs = v.toInt())) }
         }

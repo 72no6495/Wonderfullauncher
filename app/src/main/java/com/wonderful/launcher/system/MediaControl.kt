@@ -87,14 +87,30 @@ object MediaControl {
         am.adjustStreamVolume(AudioManager.STREAM_MUSIC, if (up) AudioManager.ADJUST_RAISE else AudioManager.ADJUST_LOWER, AudioManager.FLAG_SHOW_UI)
     }
 
-    /** 再生しているアプリを開く（そのアプリが用意した画面があればそれを） */
+    /**
+     * 再生しているアプリを開く（そのアプリが用意した再生画面があればそれを）。
+     * Android 14 からは、送る側が「画面を開いてよい」と明示しないと PendingIntent から画面が開かれず、
+     * 失敗しても何も言われないので、明示したうえで、だめならアプリ自体を開く
+     */
     fun openApp(context: Context, c: MediaController? = current(context)) {
         c ?: return
-        val opened = runCatching { c.sessionActivity?.send(); c.sessionActivity != null }.getOrDefault(false)
-        if (!opened) {
-            context.packageManager.getLaunchIntentForPackage(c.packageName)?.let {
-                runCatching { context.startActivity(it.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
-            }
+        val pi = c.sessionActivity
+        val opened = pi != null && runCatching {
+            val opts = if (android.os.Build.VERSION.SDK_INT >= 34) {
+                android.app.ActivityOptions.makeBasic()
+                    .setPendingIntentBackgroundActivityStartMode(android.app.ActivityOptions.MODE_BACKGROUND_ACTIVITY_START_ALLOWED)
+                    .toBundle()
+            } else null
+            pi.send(context, 0, null, null, null, null, opts)
+            true
+        }.getOrDefault(false)
+        if (!opened) openPackage(context, c.packageName)
+    }
+
+    private fun openPackage(context: Context, pkg: String) {
+        val intent = context.packageManager.getLaunchIntentForPackage(pkg) ?: return
+        runCatching {
+            context.startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED))
         }
     }
 

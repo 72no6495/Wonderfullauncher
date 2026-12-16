@@ -621,6 +621,10 @@ data class ControllerConfig(
     val invertY: Boolean = false,
     /** スティックも十字キーの割り当てに従う（十字キーがスティックとして届くコントローラーのため） */
     val stickFollowsDpad: Boolean = true,
+    /** ホットキーを押して離すと待ち受けに入り、指を離してからボタンを押してもコマンドを実行できる */
+    val hotkeyLatch: Boolean = false,
+    /** 待ち受けの長さ（ミリ秒。ボタンを押すたびにここから数え直す） */
+    val latchMs: Int = 3000,
     /** 押し続けると段々速く回る（0 = 速くならない。値は最高で何倍ぶん上乗せするか） */
     val accel: Float = 1f,
     /** コントローラーで回した時のぷるぷる（アイコンの弾み）を強くする（0 = 設定どおり） */
