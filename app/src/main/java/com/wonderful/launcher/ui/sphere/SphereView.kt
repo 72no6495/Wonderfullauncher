@@ -264,15 +264,21 @@ fun SphereView(
             }
         }
     }
+    // スティック・押しっぱなしの十字キー：(回す向き) の速さで回し続ける。押し続けると段々速くなる
+    val holdStart = remember { longArrayOf(0L) }
+    val padWobble = remember { PadWobble() }
     LaunchedEffect(stick) {
         stick?.collectLatest { (sx, sy) ->
-            if (sx == 0f && sy == 0f) return@collectLatest
+            if (sx == 0f && sy == 0f) { holdStart[0] = 0L; return@collectLatest }
+            if (holdStart[0] == 0L) holdStart[0] = SystemClock.uptimeMillis()
             var last = withFrameNanos { it }
             while (true) {
                 val now = withFrameNanos { it }
                 val dt = ((now - last) / 1e9f).coerceIn(0f, 0.05f)
                 last = now
-                engine.drag(-sx * dt * 2.6f, -sy * dt * 2.6f)
+                val held = (SystemClock.uptimeMillis() - holdStart[0]) / 1000f
+                val k = com.wonderful.launcher.data.PadCommandMatcher.accelFactor(currentSettings.controller.accel, held)
+                engine.drag(sx * dt * 2.6f * k, sy * dt * 2.6f * k)
                 padTouched()
             }
         }
@@ -639,7 +645,10 @@ fun SphereView(
             val (cx, cy, radius) = geometry(size.width, size.height)
             val iconPx = s.iconSizeDp.dp.toPx()
             engine.project(cx, cy, radius, iconPx, s)
-            fx.prepare(engine, s, iconPx)
+            // コントローラーで回している間は、ぷるぷる（弾み）を強くする
+            val wob = s.controller.wobble
+            val padActive = padFocusUntil[0] != 0L && SystemClock.uptimeMillis() < padFocusUntil[0]
+            fx.prepare(engine, if (padActive && wob > 0f) padWobble.of(s) else s, iconPx)
 
             // ワイヤーフレーム
             // 線を 1 本ずつ描くと 500 回以上の描画になるので、色 × 奥行き 4 段階の 8 本のパスにまとめて描く
@@ -724,4 +733,23 @@ sealed interface SphereCommand {
     data object LaunchFront : SphereCommand
     /** 回転を元に戻す */
     data object Reset : SphereCommand
+}
+
+/** コントローラー操作中だけ使う、ぷるぷるを強めた設定（設定が変わった時だけ作り直す） */
+private class PadWobble {
+    private var src: LauncherSettings? = null
+    private var out: LauncherSettings? = null
+    fun of(s: LauncherSettings): LauncherSettings {
+        if (s === src) return out!!
+        val w = s.controller.wobble.coerceIn(0f, 1f)
+        val o = s.copy(
+            rubber = s.rubber + (0.95f - s.rubber).coerceAtLeast(0f) * w,
+            rubberBounce = s.rubberBounce + (0.9f - s.rubberBounce).coerceAtLeast(0f) * w,
+            rubberStretch = s.rubberStretch + (1f - s.rubberStretch).coerceAtLeast(0f) * w,
+            rubberMaxLag = s.rubberMaxLag * (1f + w),
+            rubberSpeedLimit = s.rubberSpeedLimit && w < 0.5f,
+        )
+        src = s; out = o
+        return o
+    }
 }

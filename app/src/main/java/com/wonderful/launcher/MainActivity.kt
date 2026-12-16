@@ -44,6 +44,13 @@ class MainActivity : ComponentActivity() {
     /** すでにホーム画面が見えている状態か（他アプリから戻った時と区別する） */
     private var atHome = false
 
+    private var hudListener: ((ControllerHub.HudEvent) -> Unit)? = null
+
+    override fun onDestroy() {
+        hudListener?.let { ControllerHub.hudListeners.remove(it) }
+        super.onDestroy()
+    }
+
     /** 飼育モードを表示中か */
     private var inPetMode = false
 
@@ -75,6 +82,17 @@ class MainActivity : ComponentActivity() {
             SideEffect { inPetMode = petMode }
             if (petMode) PetScreen(vm, onAddSystemWidget = ::startAddWidget) else HomeScreen(vm, onAddSystemWidget = ::startAddWidget)
         }
+        // 押したコントローラーのボタンを画面の端にネオンで出す（タッチは下の画面に通る普通の View を一番上に重ねる）
+        val hudView = com.wonderful.launcher.system.PadHudView(this)
+        (window.decorView as android.view.ViewGroup).addView(
+            hudView, android.view.ViewGroup.LayoutParams(android.view.ViewGroup.LayoutParams.MATCH_PARENT, android.view.ViewGroup.LayoutParams.MATCH_PARENT),
+        )
+        val l: (ControllerHub.HudEvent) -> Unit = { e ->
+            val cfg = vm.data.value.settings.controller
+            if (cfg.hud && CylinderService.launcherVisible.value) { hudView.apply(cfg); hudView.show(e) }
+        }
+        ControllerHub.hudListeners.add(l)
+        hudListener = l
         openRequestedPanel(intent)
     }
 
@@ -105,14 +123,45 @@ class MainActivity : ComponentActivity() {
             }
             // ユーザー補助で受け取っていない時は、ランチャーを開いている間だけここでコマンドを調べる
             if (!com.wonderful.launcher.system.ControllerAccessibilityService.filtering && ControllerHub.handleCommand(this, event)) return true
-            if (handleHomeNav(event)) return true
+            if (inPetMode) { if (handlePetPad(event)) return true }
+            else if (handleHomeNav(event)) return true
         }
         return super.dispatchKeyEvent(event)
+    }
+
+    // ── 球体を回し続ける（スティック・押しっぱなしの十字キー） ──
+
+    private val padHandler = android.os.Handler(android.os.Looper.getMainLooper())
+    /** 押している回転のボタン（キーコード → 回す向き）と、押して少したって回し続けているもの */
+    private val heldRot = LinkedHashMap<Int, Pair<Float, Float>>()
+    private val heldLive = HashSet<Int>()
+    /** スティックの回す向き */
+    private var stickRot = 0f to 0f
+
+    private fun pushStick() {
+        val cfg = vm.data.value.settings.controller
+        var x = stickRot.first
+        var y = stickRot.second
+        heldRot.forEach { (code, v) ->
+            if (code in heldLive) { x += v.first * cfg.dpadStep * 1.2f; y += v.second * cfg.dpadStep * 1.2f }
+        }
+        vm.stick.value = x to y
+    }
+
+    private fun releaseHeld() {
+        heldRot.clear()
+        heldLive.clear()
+        padHandler.removeCallbacksAndMessages(null)
+        stickRot = 0f to 0f
+        vm.stick.value = 0f to 0f
     }
 
     /** ホーム画面のコントローラー操作（ボタンの割り当ては 設定 → コントローラー で変えられる） */
     private fun handleHomeNav(e: KeyEvent): Boolean {
         val cfg = vm.data.value.settings.controller
+        val code = e.keyCode
+        // 離した時は、何が開いていても回し続けるのをやめる
+        if (e.action == KeyEvent.ACTION_UP && heldRot.remove(code) != null) { heldLive.remove(code); pushStick() }
         if (inPetMode || !cfg.homeNav) return false
         // パネルやメニューが開いている時は、十字キーで項目を移動・A で決定・B で戻る（Android の標準の動き）
         if (vm.panel.value != Panel.NONE || vm.menuApp.value != null || vm.overlayOpen) return false
@@ -120,21 +169,24 @@ class MainActivity : ComponentActivity() {
         val first = down && e.repeatCount == 0
         val sx = if (cfg.invertX) -1f else 1f
         val sy = if (cfg.invertY) -1f else 1f
-        fun rotate(dx: Float, dy: Float): Boolean {
-            if (down) vm.sphereCommands.tryEmit(SphereCommand.Rotate(dx * sx * cfg.dpadStep, dy * sy * cfg.dpadStep))
+        fun rotate(v: Pair<Float, Float>): Boolean {
+            if (first) {
+                val dx = v.first * sx
+                val dy = v.second * sy
+                // 1 回押すとアイコン 1 個ぶん。押し続けると少ししてから回し続ける（段々速く）
+                vm.sphereCommands.tryEmit(SphereCommand.Rotate(dx * cfg.dpadStep, dy * cfg.dpadStep))
+                heldRot[code] = dx to dy
+                padHandler.postDelayed({ if (heldRot.containsKey(code)) { heldLive += code; pushStick() } }, 320L)
+            }
             return true
         }
         fun once(action: () -> Unit): Boolean {
             if (first) action()
             return true
         }
-        return when (com.wonderful.launcher.data.PadCommandMatcher.homeActionFor(cfg, e.keyCode)) {
-            HomePadAction.ROTATE_LEFT -> rotate(1f, 0f)
-            HomePadAction.ROTATE_RIGHT -> rotate(-1f, 0f)
-            HomePadAction.ROTATE_UP -> rotate(0f, 1f)
-            HomePadAction.ROTATE_DOWN -> rotate(0f, -1f)
-            HomePadAction.SPIN_LEFT -> rotate(3f, 0f)
-            HomePadAction.SPIN_RIGHT -> rotate(-3f, 0f)
+        val action = com.wonderful.launcher.data.PadCommandMatcher.homeActionFor(cfg, code)
+        com.wonderful.launcher.data.PadCommandMatcher.rotationOf(action)?.let { return rotate(it) }
+        return when (action) {
             HomePadAction.LAUNCH -> once { vm.sphereCommands.tryEmit(SphereCommand.LaunchFront) }
             HomePadAction.RESET -> once { vm.sphereCommands.tryEmit(SphereCommand.Reset) }
             HomePadAction.SEARCH -> once { vm.openPanel(Panel.SEARCH) }
@@ -150,13 +202,59 @@ class MainActivity : ComponentActivity() {
             // 音量は押しっぱなしで続けて変わる
             HomePadAction.VOLUME_UP -> { if (down) com.wonderful.launcher.system.MediaControl.volume(this, true); true }
             HomePadAction.VOLUME_DOWN -> { if (down) com.wonderful.launcher.system.MediaControl.volume(this, false); true }
+            // 回転は上で扱った
+            HomePadAction.ROTATE_LEFT, HomePadAction.ROTATE_RIGHT, HomePadAction.ROTATE_UP, HomePadAction.ROTATE_DOWN,
+            HomePadAction.SPIN_LEFT, HomePadAction.SPIN_RIGHT -> true
             // 何も割り当てていない B はホームでは何もしない（戻る先がない）
-            null -> e.keyCode == KeyEvent.KEYCODE_BUTTON_B
+            null -> code == KeyEvent.KEYCODE_BUTTON_B
         }
+    }
+
+    // ── 飼育モードのドローン ──
+
+    /** 飼育モードでドローンを動かしている十字キー */
+    private val petDirs = HashSet<Int>()
+    private var petStickRaw = 0f to 0f
+
+    private fun pushPetStick() {
+        var x = petStickRaw.first
+        var y = petStickRaw.second
+        if (KeyEvent.KEYCODE_DPAD_LEFT in petDirs) x -= 1f
+        if (KeyEvent.KEYCODE_DPAD_RIGHT in petDirs) x += 1f
+        if (KeyEvent.KEYCODE_DPAD_UP in petDirs) y -= 1f
+        if (KeyEvent.KEYCODE_DPAD_DOWN in petDirs) y += 1f
+        vm.petStick.value = x.coerceIn(-1f, 1f) to y.coerceIn(-1f, 1f)
+    }
+
+    /** 飼育モード：十字キー・スティックでドローンを動かし、A/B/X/Y/START で操作する */
+    private fun handlePetPad(e: KeyEvent): Boolean {
+        val code = e.keyCode
+        val down = e.action == KeyEvent.ACTION_DOWN
+        if (!down && petDirs.remove(code)) { pushPetStick(); return true }
+        if (!vm.data.value.settings.pet.drone || vm.petUiBusy) return false
+        val first = down && e.repeatCount == 0
+        when (code) {
+            KeyEvent.KEYCODE_DPAD_LEFT, KeyEvent.KEYCODE_DPAD_RIGHT, KeyEvent.KEYCODE_DPAD_UP, KeyEvent.KEYCODE_DPAD_DOWN -> {
+                if (down) { petDirs += code; pushPetStick() }
+                return true
+            }
+        }
+        val button = when (code) {
+            KeyEvent.KEYCODE_BUTTON_A, KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER -> com.wonderful.launcher.ui.pets.DroneButton.GRAB
+            KeyEvent.KEYCODE_BUTTON_B -> com.wonderful.launcher.ui.pets.DroneButton.FOOD
+            KeyEvent.KEYCODE_BUTTON_X -> com.wonderful.launcher.ui.pets.DroneButton.GUST
+            KeyEvent.KEYCODE_BUTTON_Y -> com.wonderful.launcher.ui.pets.DroneButton.PAT
+            KeyEvent.KEYCODE_BUTTON_START -> com.wonderful.launcher.ui.pets.DroneButton.TOGGLE
+            else -> return false
+        }
+        if (first) vm.petButtons.tryEmit(button)
+        return true
     }
 
     /** 左スティック・ハットスイッチ（十字キーをスティックとして送るコントローラー） */
     private var hat = 0 to 0
+    /** スティックを大きく倒している向き（十字キーとして扱う時用） */
+    private var stickDir = 0 to 0
 
     override fun dispatchGenericMotionEvent(ev: MotionEvent): Boolean {
         val joystick = ev.isFromSource(InputDevice.SOURCE_JOYSTICK) && ev.action == MotionEvent.ACTION_MOVE
@@ -164,26 +262,55 @@ class MainActivity : ComponentActivity() {
         ControllerHub.motionTester?.let { t ->
             if (joystick) { t(ev); return true }
         }
+        if (!joystick) return super.dispatchGenericMotionEvent(ev)
         val cfg = vm.data.value.settings.controller
-        if (joystick && !inPetMode && cfg.homeNav &&
-            vm.panel.value == Panel.NONE && vm.menuApp.value == null && !vm.overlayOpen
-        ) {
-            fun dead(v: Float) = if (kotlin.math.abs(v) < 0.2f) 0f else v
-            val sx = (if (cfg.invertX) -1f else 1f) * cfg.stickSpeed
-            val sy = (if (cfg.invertY) -1f else 1f) * cfg.stickSpeed
-            vm.stick.value = dead(ev.getAxisValue(MotionEvent.AXIS_X)) * sx to dead(ev.getAxisValue(MotionEvent.AXIS_Y)) * sy
-            val hx = ev.getAxisValue(MotionEvent.AXIS_HAT_X).let { if (it > 0.5f) 1 else if (it < -0.5f) -1 else 0 }
-            val hy = ev.getAxisValue(MotionEvent.AXIS_HAT_Y).let { if (it > 0.5f) 1 else if (it < -0.5f) -1 else 0 }
-            if ((hx to hy) != hat) {
-                // ハット（十字キー）は押した瞬間だけ、十字キーの割り当てと同じに動かす
-                fun press(code: Int) = handleHomeNav(KeyEvent(KeyEvent.ACTION_DOWN, code))
-                if (hx != 0 && hx != hat.first) press(if (hx > 0) KeyEvent.KEYCODE_DPAD_RIGHT else KeyEvent.KEYCODE_DPAD_LEFT)
-                if (hy != 0 && hy != hat.second) press(if (hy > 0) KeyEvent.KEYCODE_DPAD_DOWN else KeyEvent.KEYCODE_DPAD_UP)
-                hat = hx to hy
+        fun dead(v: Float) = if (kotlin.math.abs(v) < 0.2f) 0f else v
+        fun digital(v: Float, th: Float) = if (v > th) 1 else if (v < -th) -1 else 0
+        val ax = dead(ev.getAxisValue(MotionEvent.AXIS_X))
+        val ay = dead(ev.getAxisValue(MotionEvent.AXIS_Y))
+        val hx = digital(ev.getAxisValue(MotionEvent.AXIS_HAT_X), 0.5f)
+        val hy = digital(ev.getAxisValue(MotionEvent.AXIS_HAT_Y), 0.5f)
+        val sd = digital(ax, 0.6f) to digital(ay, 0.6f)
+
+        // ハットやスティックの「押した・離した」を十字キーのボタンとして扱う（設定の登録・ボタン表示・割り当て）
+        fun dirChanges(old: Pair<Int, Int>, new: Pair<Int, Int>, onKey: (Int, Boolean) -> Unit) {
+            fun code(axis: Int, v: Int) = if (axis == 0) (if (v > 0) KeyEvent.KEYCODE_DPAD_RIGHT else KeyEvent.KEYCODE_DPAD_LEFT)
+            else (if (v > 0) KeyEvent.KEYCODE_DPAD_DOWN else KeyEvent.KEYCODE_DPAD_UP)
+            if (old.first != new.first) { if (old.first != 0) onKey(code(0, old.first), false); if (new.first != 0) onKey(code(0, new.first), true) }
+            if (old.second != new.second) { if (old.second != 0) onKey(code(1, old.second), false); if (new.second != 0) onKey(code(1, new.second), true) }
+        }
+        val capture = ControllerHub.capture
+        val homeOk = !inPetMode && cfg.homeNav && vm.panel.value == Panel.NONE && vm.menuApp.value == null && !vm.overlayOpen
+        fun asKey(code: Int, down: Boolean, fromStick: Boolean) {
+            if (capture != null) { if (down) capture(code); return }
+            ControllerHub.hud(ControllerHub.HudEvent.Key(com.wonderful.launcher.data.PadCommandMatcher.keyName(code), down, false))
+            val k = KeyEvent(if (down) KeyEvent.ACTION_DOWN else KeyEvent.ACTION_UP, code)
+            when {
+                inPetMode -> if (!fromStick) handlePetPad(k)
+                // スティックは回転を下で連続して扱うので、回転以外の割り当て（起動など）だけ
+                fromStick -> if (homeOk && cfg.stickFollowsDpad &&
+                    com.wonderful.launcher.data.PadCommandMatcher.rotationOf(com.wonderful.launcher.data.PadCommandMatcher.homeActionFor(cfg, code)) == null
+                ) handleHomeNav(k)
+                else -> handleHomeNav(k)
             }
+        }
+        if ((hx to hy) != hat) { val old = hat; hat = hx to hy; dirChanges(old, hat) { c, d -> asKey(c, d, false) } }
+        if (sd != stickDir) { val old = stickDir; stickDir = sd; dirChanges(old, sd) { c, d -> asKey(c, d, true) } }
+        if (capture != null) return true
+
+        if (inPetMode) {
+            petStickRaw = ax to ay
+            pushPetStick()
             return true
         }
-        if (vm.stick.value != (0f to 0f)) vm.stick.value = 0f to 0f
+        if (homeOk) {
+            // スティックで回す向きも十字キーの割り当てに従う
+            val (rx, ry) = com.wonderful.launcher.data.PadCommandMatcher.stickRotation(cfg, ax, ay)
+            stickRot = rx * (if (cfg.invertX) -1f else 1f) * cfg.stickSpeed to ry * (if (cfg.invertY) -1f else 1f) * cfg.stickSpeed
+            pushStick()
+            return true
+        }
+        if (stickRot != (0f to 0f)) { stickRot = 0f to 0f; pushStick() }
         return super.dispatchGenericMotionEvent(ev)
     }
 
@@ -215,6 +342,10 @@ class MainActivity : ComponentActivity() {
 
     override fun onStop() {
         atHome = false
+        releaseHeld()
+        petDirs.clear()
+        petStickRaw = 0f to 0f
+        vm.petStick.value = 0f to 0f
         CylinderService.launcherVisible.value = false
         vm.widgets.stopListening()
         vm.flush()
@@ -303,3 +434,4 @@ class MainActivity : ComponentActivity() {
         }
     }
 }
+

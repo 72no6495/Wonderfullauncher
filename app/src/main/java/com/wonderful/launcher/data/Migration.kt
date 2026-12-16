@@ -178,6 +178,9 @@ object Migration {
                 commandGapMs = s.controller.commandGapMs.coerceIn(300, 4000),
                 dpadStep = s.controller.dpadStep.finiteIn(0.25f, 3f, 1f),
                 stickSpeed = s.controller.stickSpeed.finiteIn(0.2f, 3f, 1f),
+                accel = s.controller.accel.finiteIn(0f, 4f, 1f),
+                wobble = s.controller.wobble.finiteIn(0f, 1f, 0.4f),
+                hudScale = s.controller.hudScale.finiteIn(0.6f, 2f, 1f),
                 homeKeys = PadCommandMatcher.fillHomeKeys(s.controller.homeKeys),
             ),
             cylinder = s.cylinder.copy(

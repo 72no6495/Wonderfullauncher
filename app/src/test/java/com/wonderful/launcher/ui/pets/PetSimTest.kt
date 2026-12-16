@@ -230,4 +230,45 @@ class PetSimTest {
         val after = p.legs.map { it.footX to it.footY }
         assertTrue("legs stepped", steps > 0 && before != after)
     }
+
+    @Test
+    fun droneFliesGrabsAndDrops() {
+        for (aq in listOf(false, true)) {
+            val s = sim(aq)
+            s.showDrone(true)
+            assertTrue(s.drone.active)
+            // 一番近い子の真上まで飛んでいく
+            val target = s.pets.first()
+            repeat(600) {
+                val dx = target.x - s.drone.x
+                val dy = target.y - s.drone.y
+                val d = kotlin.math.hypot(dx, dy).coerceAtLeast(1f)
+                s.droneInput(if (d > 10f) dx / d else 0f, if (d > 10f) dy / d else 0f)
+                s.step(1f / 60f); s.sounds.clear()
+                check(s)
+                if (s.petUnderDrone() != null && d < 20f) return@repeat
+            }
+            s.droneInput(0f, 0f)
+            repeat(30) { s.step(1f / 60f); s.sounds.clear() }
+            s.droneAction(DroneButton.GRAB)
+            val carried = s.drone.carrying
+            if (carried != null) {
+                assertTrue(carried.mood == Mood.CARRIED)
+                s.droneInput(1f, 0f)
+                repeat(60) { s.step(1f / 60f); s.sounds.clear(); check(s) }
+                assertTrue(dist(carried.x, carried.y, s.drone.x, s.drone.y) < 1f)
+                s.droneAction(DroneButton.GRAB)
+                assertTrue(s.drone.carrying == null && carried.mood != Mood.CARRIED)
+            }
+            // 風・なでる・エサ・端までの飛行で壊れない
+            s.droneAction(DroneButton.GUST)
+            s.droneAction(DroneButton.PAT)
+            s.droneAction(DroneButton.FOOD)
+            s.droneInput(-1f, -1f)
+            repeat(600) { s.step(1f / 60f); s.sounds.clear(); check(s) }
+            assertTrue(s.drone.x >= s.left && s.drone.y >= s.top)
+            s.droneAction(DroneButton.TOGGLE)
+            assertTrue(!s.drone.active)
+        }
+    }
 }

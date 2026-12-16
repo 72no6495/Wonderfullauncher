@@ -15,8 +15,43 @@ class ControllerAccessibilityService : AccessibilityService() {
 
     private var scope: CoroutineScope? = null
 
+    /** ほかのアプリの上に重ねるボタン表示（ホットキーを押した時だけ出す） */
+    private var hudView: PadHudView? = null
+    private val hudListener: (ControllerHub.HudEvent) -> Unit = { e -> onHud(e) }
+
+    private fun onHud(e: ControllerHub.HudEvent) {
+        val cfg = com.wonderful.launcher.data.LauncherStore.get(this).data.value.settings.controller
+        // ランチャーの画面ではランチャー側の表示を使う
+        if (!cfg.hudOverlay || CylinderService.launcherVisible.value) { removeHud(); return }
+        if (e is ControllerHub.HudEvent.Key && !e.hot) return
+        val v = hudView ?: runCatching {
+            val view = PadHudView(this)
+            val lp = android.view.WindowManager.LayoutParams(
+                android.view.WindowManager.LayoutParams.MATCH_PARENT,
+                android.view.WindowManager.LayoutParams.MATCH_PARENT,
+                android.view.WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
+                android.view.WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+                    android.view.WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE or
+                    android.view.WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
+                android.graphics.PixelFormat.TRANSLUCENT,
+            )
+            getSystemService(android.view.WindowManager::class.java).addView(view, lp)
+            view.onEmpty = { removeHud() }
+            view
+        }.getOrNull()?.also { hudView = it } ?: return
+        v.apply(cfg)
+        v.show(e)
+    }
+
+    private fun removeHud() {
+        val v = hudView ?: return
+        hudView = null
+        runCatching { getSystemService(android.view.WindowManager::class.java).removeView(v) }
+    }
+
     override fun onServiceConnected() {
         instance = this
+        ControllerHub.hudListeners.add(hudListener)
         ControllerHub.reset()
         A11yGuard.onServiceBack(this)
         scope = watchPauseApps(this)
@@ -27,6 +62,8 @@ class ControllerAccessibilityService : AccessibilityService() {
 
     override fun onUnbind(intent: android.content.Intent?): Boolean {
         if (instance === this) instance = null
+        ControllerHub.hudListeners.remove(hudListener)
+        removeHud()
         ControllerHub.reset()
         scope?.cancel()
         return super.onUnbind(intent)
@@ -34,6 +71,8 @@ class ControllerAccessibilityService : AccessibilityService() {
 
     override fun onDestroy() {
         if (instance === this) instance = null
+        ControllerHub.hudListeners.remove(hudListener)
+        removeHud()
         scope?.cancel()
         super.onDestroy()
     }

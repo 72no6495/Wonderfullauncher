@@ -74,6 +74,40 @@ class PadCommandMatcher {
             else -> "#$code"
         }
 
+        /** 回転の動作 → 回す向き（左へ = +x、上へ = +y。SPIN は 3 倍） */
+        fun rotationOf(a: HomePadAction?): Pair<Float, Float>? = when (a) {
+            HomePadAction.ROTATE_LEFT -> 1f to 0f
+            HomePadAction.ROTATE_RIGHT -> -1f to 0f
+            HomePadAction.ROTATE_UP -> 0f to 1f
+            HomePadAction.ROTATE_DOWN -> 0f to -1f
+            HomePadAction.SPIN_LEFT -> 3f to 0f
+            HomePadAction.SPIN_RIGHT -> -3f to 0f
+            else -> null
+        }
+
+        /**
+         * スティックの傾き（右 = +x、下 = +y）を、球体を回す向きに直す。
+         * followDpad なら十字キーの割り当てに従う（右に倒す = 十字キーの → に割り当てた動作）。
+         * 十字キーをスティックとして送るコントローラーでも、割り当てどおりに回るようにするため
+         */
+        fun stickRotation(cfg: ControllerConfig, x: Float, y: Float): Pair<Float, Float> {
+            if (!cfg.stickFollowsDpad) return (0f - x) to (0f - y)
+            var rx = 0f
+            var ry = 0f
+            fun add(code: Int, amount: Float) {
+                rotationOf(homeActionFor(cfg, code))?.let { rx += it.first * amount; ry += it.second * amount }
+            }
+            if (x > 0f) add(22, x) else if (x < 0f) add(21, -x)
+            if (y > 0f) add(20, y) else if (y < 0f) add(19, -y)
+            return rx to ry
+        }
+
+        /** 押し続けた時間（秒）に応じた回る速さの倍率。0.4 秒を過ぎてから約 2 秒かけて 1 + accel 倍まで上がる */
+        fun accelFactor(accel: Float, heldSec: Float): Float {
+            val t = ((heldSec - 0.4f) / 2.2f).coerceIn(0f, 1f)
+            return 1f + accel.coerceAtLeast(0f) * t * t * (3f - 2f * t)
+        }
+
         fun describe(keys: List<Int>): String = keys.joinToString(" ") { keyName(it) }
 
         /** このボタンにホーム画面で割り当てられている動作 */

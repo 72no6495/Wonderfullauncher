@@ -125,4 +125,33 @@ class PadCommandTest {
         assertTrue(holding)
         assertEquals(listOf(96), held)
     }
+
+    @Test
+    fun stickFollowsDpadBindings() {
+        val cfg = ControllerConfig()
+        // 初期の割り当て：右に倒す = 右へ回す（-x）、上 = 上へ（+y）
+        assertEquals(-1f to 0f, PadCommandMatcher.stickRotation(cfg, 1f, 0f))
+        assertEquals(0f to 1f, PadCommandMatcher.stickRotation(cfg, 0f, -1f))
+        // 十字キーの左右を入れ替えると、スティックの向きも入れ替わる
+        var keys = PadCommandMatcher.assign(cfg.homeKeys, HomePadAction.ROTATE_LEFT, 22)
+        keys = PadCommandMatcher.assign(keys, HomePadAction.ROTATE_RIGHT, 21)
+        val swapped = cfg.copy(homeKeys = keys)
+        assertEquals(1f to 0f, PadCommandMatcher.stickRotation(swapped, 1f, 0f))
+        assertEquals(-0.5f to 0f, PadCommandMatcher.stickRotation(swapped, -0.5f, 0f))
+        // 回転以外を割り当てた向きでは回らない
+        val launchRight = cfg.copy(homeKeys = PadCommandMatcher.assign(cfg.homeKeys, HomePadAction.LAUNCH, 22))
+        assertEquals(0f to 0f, PadCommandMatcher.stickRotation(launchRight, 1f, 0f))
+        // 従わない設定なら昔どおり
+        assertEquals(-1f to 0f, PadCommandMatcher.stickRotation(swapped.copy(stickFollowsDpad = false), 1f, 0f))
+    }
+
+    @Test
+    fun accelerationRampsUp() {
+        assertEquals(1f, PadCommandMatcher.accelFactor(2f, 0f))
+        assertEquals(1f, PadCommandMatcher.accelFactor(2f, 0.3f))
+        val mid = PadCommandMatcher.accelFactor(2f, 1.5f)
+        assertTrue(mid > 1f && mid < 3f)
+        assertEquals(3f, PadCommandMatcher.accelFactor(2f, 5f))
+        assertEquals(1f, PadCommandMatcher.accelFactor(0f, 5f))
+    }
 }

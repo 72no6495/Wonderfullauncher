@@ -60,28 +60,52 @@ object ControllerHub {
         if (pad) d.name else null
     }.distinct()
 
+    // ── 押したボタンのネオン表示 ──
+
+    /** 表示に送る出来事 */
+    sealed interface HudEvent {
+        /** ボタンを押した / 離した。hot = ホットキーとその間に押したボタン */
+        data class Key(val label: String, val down: Boolean, val hot: Boolean) : HudEvent
+        /** コマンドを実行した（ok = 実行できた） */
+        data class Fired(val text: String, val ok: Boolean) : HudEvent
+    }
+
+    /** 表示の受け取り先（ランチャーの画面・ほかのアプリの上に重ねる表示） */
+    val hudListeners = java.util.concurrent.CopyOnWriteArrayList<(HudEvent) -> Unit>()
+
+    fun hud(e: HudEvent) {
+        if (hudListeners.isEmpty()) return
+        main.post { hudListeners.forEach { runCatching { it(e) } } }
+    }
+
     /**
      * ボタン入力をコマンドとして調べる。ほかのアプリに届けない（飲み込む）なら true
      */
     fun handleCommand(context: Context, e: KeyEvent): Boolean {
         if (capture != null || tester != null || !isPad(e)) return false
-        val data = LauncherStore.get(context).data.value
-        val cfg = data.settings.controller
-        if (!cfg.commands || data.padBindings.isEmpty() && e.keyCode != cfg.hotkey) return false
         val down = e.action == KeyEvent.ACTION_DOWN
         if (!down && e.action != KeyEvent.ACTION_UP) return false
-        val r = matcher.onKey(e.keyCode, down, e.repeatCount, e.eventTime, cfg, data.padBindings)
-        r.fire?.let { b -> main.post { fire(context.applicationContext, b, cfg.feedback) } }
+        val data = LauncherStore.get(context).data.value
+        val cfg = data.settings.controller
+        val active = cfg.commands && !(data.padBindings.isEmpty() && e.keyCode != cfg.hotkey)
+        val r = if (active) matcher.onKey(e.keyCode, down, e.repeatCount, e.eventTime, cfg, data.padBindings) else PadCommandMatcher.Result(false)
+        if (e.repeatCount == 0) {
+            hud(HudEvent.Key(PadCommandMatcher.keyName(e.keyCode), down, active && (e.keyCode == cfg.hotkey || r.consume)))
+        }
+        r.fire?.let { b -> main.post { fire(context.applicationContext, b, cfg) } }
         return r.consume
     }
 
     fun reset() = matcher.reset()
 
-    private fun fire(context: Context, b: PadBinding, feedback: Boolean) {
+    private fun fire(context: Context, b: PadBinding, cfg: com.wonderful.launcher.data.ControllerConfig) {
         val ok = ItemRunner.run(context, b.item)
-        if (!feedback) return
         val name = ItemRunner.label(context, b.item)
-        Toast.makeText(context, if (ok) "🎮 $name" else "🎮 $name を実行できませんでした", Toast.LENGTH_SHORT).show()
+        hud(HudEvent.Fired(name, ok))
+        if (!cfg.feedback) return
+        // ネオン表示が出る時は、名前のお知らせ（トースト）は出さない
+        val shownByHud = if (CylinderService.launcherVisible.value) cfg.hud else cfg.hudOverlay && ControllerAccessibilityService.isRunning
+        if (!shownByHud) Toast.makeText(context, if (ok) "🎮 $name" else "🎮 $name を実行できませんでした", Toast.LENGTH_SHORT).show()
         runCatching {
             val v = context.getSystemService(Vibrator::class.java)
             v?.vibrate(VibrationEffect.createOneShot(30, VibrationEffect.DEFAULT_AMPLITUDE))

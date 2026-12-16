@@ -863,3 +863,83 @@ fun DrawScope.drawPetLabel(p: Pet, sim: PetSim, name: String, showName: Boolean,
         }
     }
 }
+
+/**
+ * コントローラーで操縦するドローン。床に影、その上に浮かぶ本体と 4 つのプロペラ。
+ * つり下げている子へはワイヤー、風を起こした時は広がる輪、なでる時は光の円すい
+ */
+fun DrawScope.drawDrone(sim: PetSim, colors: PetColors, unit: Float) {
+    val d = sim.drone
+    if (!d.active) return
+    val r = sim.radius
+    val bob = sin(sim.time * 3.2f) * r * 0.08f
+    val alt = sim.droneAltitude + bob
+    val cx = d.x
+    val cy = d.y - alt
+    val accent = colors.accent
+    val neon = Color(0xFF00E5FF)
+
+    // 床の影（高いほど小さく薄い）
+    if (!sim.aquarium) {
+        drawOval(Color.Black.copy(alpha = 0.18f), Offset(d.x - r * 0.9f, d.y - r * 0.22f), Size(r * 1.8f, r * 0.44f))
+    }
+    // 風の輪
+    if (d.gust > 0f) {
+        val g = 1f - d.gust
+        drawOval(
+            neon.copy(alpha = 0.5f * d.gust), Offset(d.x - r * (1f + 4f * g), d.y - r * (0.4f + 1.6f * g)),
+            Size(r * (2f + 8f * g), r * (0.8f + 3.2f * g)), style = Stroke(unit * 2.5f),
+        )
+    }
+    // なでビーム（光の円すい）
+    if (d.beam > 0f) {
+        val path = Path().apply {
+            moveTo(cx - r * 0.25f, cy + r * 0.25f)
+            lineTo(cx + r * 0.25f, cy + r * 0.25f)
+            lineTo(d.x + r * 1.1f, d.y)
+            lineTo(d.x - r * 1.1f, d.y)
+            close()
+        }
+        drawPath(path, Brush.verticalGradient(listOf(Color(0xFFFFF59D).copy(alpha = 0.6f * d.beam), Color(0xFFFF80AB).copy(alpha = 0.15f * d.beam)), cy, d.y))
+    }
+    // つり下げワイヤー
+    d.carrying?.let { p ->
+        drawLine(Color(0xFF455A64), Offset(cx, cy + r * 0.25f), Offset(p.x, p.y - r * 0.8f), unit * 1.6f)
+        drawCircle(Color(0xFF90A4AE), r * 0.12f, Offset(p.x, p.y - r * 0.8f))
+    }
+
+    val pop = 1f + d.appear * 0.4f
+    withTransform({
+        rotate(d.tilt * 14f, Offset(cx, cy))
+        scale(pop, pop, Offset(cx, cy))
+    }) {
+        // アーム
+        val armX = r * 1.05f
+        val armY = r * 0.32f
+        for (sx in listOf(-1f, 1f)) for (sy in listOf(-1f, 1f)) {
+            drawLine(Color(0xFF37474F), Offset(cx, cy), Offset(cx + sx * armX, cy + sy * armY), unit * 3f, StrokeCap.Round)
+        }
+        // 本体
+        drawRoundRect(
+            Brush.verticalGradient(listOf(Color(0xFF607D8B), Color(0xFF263238)), cy - r * 0.32f, cy + r * 0.32f),
+            Offset(cx - r * 0.62f, cy - r * 0.3f), Size(r * 1.24f, r * 0.6f), CornerRadius(r * 0.26f),
+        )
+        drawRoundRect(accent, Offset(cx - r * 0.5f, cy - r * 0.05f), Size(r * 1f, r * 0.1f), CornerRadius(r * 0.05f))
+        // カメラの目と、点滅する LED
+        drawCircle(Color(0xFF102027), r * 0.16f, Offset(cx, cy + r * 0.12f))
+        drawCircle(neon, r * 0.08f, Offset(cx, cy + r * 0.12f))
+        val blink = if (sin(sim.time * 6f) > 0.6f) 1f else 0.35f
+        drawCircle(Color(0xFFFF5252).copy(alpha = blink), r * 0.06f, Offset(cx - r * 0.45f, cy - r * 0.18f))
+        drawCircle(Color(0xFF69F0AE).copy(alpha = blink), r * 0.06f, Offset(cx + r * 0.45f, cy - r * 0.18f))
+        // プロペラ（回っている円盤と、ちらつく羽）
+        for (sx in listOf(-1f, 1f)) for (sy in listOf(-1f, 1f)) {
+            val px = cx + sx * armX
+            val py = cy + sy * armY
+            drawOval(Color.White.copy(alpha = 0.22f), Offset(px - r * 0.48f, py - r * 0.12f), Size(r * 0.96f, r * 0.24f))
+            val a = d.rotor + sx * 1.3f + sy * 0.7f
+            val w = cos(a) * r * 0.46f
+            drawLine(Color(0xFFECEFF1).copy(alpha = 0.85f), Offset(px - w, py - sin(a) * r * 0.06f), Offset(px + w, py + sin(a) * r * 0.06f), unit * 2.2f, StrokeCap.Round)
+            drawCircle(Color(0xFF263238), r * 0.07f, Offset(px, py))
+        }
+    }
+}
