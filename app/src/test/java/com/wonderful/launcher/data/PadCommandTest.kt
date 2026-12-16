@@ -27,11 +27,74 @@ class PadCommandTest {
         val ad = m.onKey(a, true, 0, 10, cfg, list)
         assertTrue("buttons while holding are swallowed", ad.consume)
         assertNull(ad.fire)
-        assertTrue(m.onKey(a, false, 0, 20, cfg, list).consume)
-        val rel = m.onKey(109, false, 0, 30, cfg, list)
-        assertEquals(openApp, rel.fire)
+        // ボタンを離した時点で実行（ホットキーは押したまま）
+        val aUp = m.onKey(a, false, 0, 20, cfg, list)
+        assertTrue(aUp.consume)
+        assertEquals(openApp, aUp.fire)
+        // ホットキーを後で離しても二重には動かない
+        assertNull(m.onKey(109, false, 0, 900, cfg, list).fire)
         // 離した後の A はふつうに届く
         assertFalse(m.onKey(a, true, 0, 40, cfg, list).consume)
+    }
+
+    @Test
+    fun hotkeyReleasedFirstStillFires() {
+        val m = PadCommandMatcher()
+        val list = listOf(openApp)
+        m.onKey(109, true, 0, 0, cfg, list)
+        m.onKey(a, true, 0, 10, cfg, list)
+        // ホットキーを先に離す
+        assertEquals(openApp, m.onKey(109, false, 0, 500, cfg, list).fire)
+        // A の「離した」は飲み込み、二重に動かない
+        val aUp = m.onKey(a, false, 0, 800, cfg, list)
+        assertTrue(aUp.consume)
+        assertNull(aUp.fire)
+    }
+
+    @Test
+    fun holdingHotkeyCanRunTwice() {
+        val m = PadCommandMatcher()
+        val list = listOf(openApp)
+        m.onKey(109, true, 0, 0, cfg, list)
+        assertEquals(openApp, press(m, a, 10, list).fire)
+        assertEquals(openApp, press(m, a, 400, list).fire)
+        assertNull(m.onKey(109, false, 0, 900, cfg, list).fire)
+    }
+
+    @Test
+    fun longerHoldBindingWaitsForMore() {
+        val m = PadCommandMatcher()
+        val ab = PadBinding(listOf(a, b), CylinderItem(action = CylinderAction.CAMERA), hold = true)
+        val list = listOf(openApp, ab)
+        m.onKey(109, true, 0, 0, cfg, list)
+        assertNull(press(m, a, 10, list).fire)
+        assertEquals(ab, press(m, b, 300, list).fire)
+        // A だけでホットキーを離すと A の登録
+        m.onKey(109, false, 0, 600, cfg, list)
+        m.onKey(109, true, 0, 1000, cfg, list)
+        assertNull(press(m, a, 1010, list).fire)
+        assertEquals(openApp, m.onKey(109, false, 0, 1500, cfg, list).fire)
+    }
+
+    @Test
+    fun buttonPressedJustBeforeHotkeyCounts() {
+        val m = PadCommandMatcher()
+        val list = listOf(openApp)
+        assertFalse(m.onKey(a, true, 0, 0, cfg, list).consume)
+        m.onKey(109, true, 0, 60, cfg, list)
+        // 先に押した A の「離した」はアプリに届ける（押したが届いているので）
+        val aUp = m.onKey(a, false, 0, 200, cfg, list)
+        assertFalse(aUp.consume)
+        assertEquals(openApp, aUp.fire)
+    }
+
+    @Test
+    fun staleHoldIsForgotten() {
+        val m = PadCommandMatcher()
+        val list = listOf(openApp)
+        m.onKey(109, true, 0, 0, cfg, list)
+        // ホットキーの「離した」を取りこぼした後のボタンは、ふつうに届く
+        assertFalse(m.onKey(a, true, 0, 60_000, cfg, list).consume)
     }
 
     @Test

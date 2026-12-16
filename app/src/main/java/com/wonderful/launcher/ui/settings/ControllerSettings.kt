@@ -241,7 +241,7 @@ fun ControllerSettings(
                 RetroButton("コマンド（そのまま入力）", { hold = false; keys.clear() }, color = p.cyan, filled = !hold)
             }
             RetroLabel(
-                if (hold) "${PadCommandMatcher.keyName(c.hotkey)} を押しながら、下で記録したボタンを順に押して離すと実行（例: ${PadCommandMatcher.keyName(c.hotkey)}＋A）"
+                if (hold) "${PadCommandMatcher.keyName(c.hotkey)} を押しながら、下で記録したボタンを順に押して、ボタンを離すと実行（ホットキーは押したままでも離してもOK。例: ${PadCommandMatcher.keyName(c.hotkey)}＋A）"
                 else "記録したボタンを、この順に続けて押すと実行（例: ↑ ↑ ↓ ↓ A）。ボタンはほかのアプリにもそのまま届きます",
                 size = 11.sp, color = p.text.copy(alpha = 0.6f), maxLines = 3,
             )
