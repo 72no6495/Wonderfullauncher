@@ -1295,6 +1295,8 @@ data class LauncherSettings(
     val a11yPauseApps: List<String> = listOf(PAYPAY_PACKAGE),
     /** ホーム画面に戻ったら自動で ON に戻す（「安全な設定の書き込み」の許可が必要） */
     val a11yAutoResume: Boolean = true,
+    /** ON なのに「動作していません」になったユーザー補助を、ホーム画面に戻った時に自動で入れ直す（「安全な設定の書き込み」の許可が必要） */
+    val a11yAutoRepair: Boolean = true,
     /** 描画の最大フレームレート（0 = 制限なし＝画面の最大。144Hz の端末だと 144fps になり発熱する） */
     val fpsLimit: Int = 60,
     /** 何秒操作しないと動く壁紙と自動回転を止めるか（0 = 止めない） */

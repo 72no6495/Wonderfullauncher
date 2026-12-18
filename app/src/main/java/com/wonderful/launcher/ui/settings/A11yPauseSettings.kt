@@ -52,6 +52,49 @@ fun A11yPauseSettings(
         onPauseOrDispose { }
     }
 
+    SectionHeader("ユーザー補助の自動修理")
+    RetroLabel(
+        "ランチャーが落ちたりシステムに止められたりすると、ユーザー補助が「動作していません」になり、" +
+            "手で OFF→ON しないと戻らないことがあります（Android の仕様）。下の許可があれば、ホーム画面に戻った時に自動で入れ直します。",
+        size = 11.sp, color = p.text.copy(alpha = 0.65f), maxLines = 8,
+    )
+    SwitchSetting(
+        "止まったユーザー補助を自動で直す", s.a11yAutoRepair,
+        "許可が無い時は、ホーム画面の上に「直す」ボタンが出ます",
+    ) { v -> update { it.copy(a11yAutoRepair = v) } }
+    RetroLabel(
+        if (canWrite) "安全な設定の書き込み：許可済み ✓（自動で直せます）"
+        else "安全な設定の書き込み：未許可。パソコンにスマホをつないで、次のコマンドを 1 回だけ実行すると、自動で直せるようになります",
+        size = 12.sp, color = if (canWrite) p.mint else p.yellow, maxLines = 4,
+    )
+    if (!canWrite) {
+        // Shizuku があれば、パソコンを使わずにボタン 1 つで許可できる
+        var busy by remember { mutableStateOf(false) }
+        RetroButton(
+            if (busy) "Shizuku で許可しています…" else "Shizuku で許可する",
+            {
+                if (!busy) {
+                    busy = true
+                    ShizukuGrant.grant(context) { ok, msg ->
+                        busy = false
+                        canWrite = A11yGuard.canWriteSecure(context)
+                        Toast.makeText(context, msg, Toast.LENGTH_LONG).show()
+                        // Shizuku が止まっていたら、起動しやすいように Shizuku を開く
+                        if (!ok && ShizukuGrant.installed(context) && msg.contains("動いていません")) ShizukuGrant.openShizuku(context)
+                    }
+                }
+            },
+            Modifier.fillMaxWidth(), color = p.mint, filled = true, enabled = !busy,
+        )
+        RetroLabel("Shizuku が無い時は、パソコンから次のコマンドを 1 回だけ実行してください", size = 11.sp, color = p.text.copy(alpha = 0.6f), maxLines = 2)
+        val cmd = A11yGuard.grantCommand(context)
+        RetroLabel(cmd, size = 11.sp, color = p.cyan, maxLines = 3)
+        RetroButton("コマンドをコピー", {
+            context.getSystemService(ClipboardManager::class.java)?.setPrimaryClip(ClipData.newPlainText("adb", cmd))
+            Toast.makeText(context, "コピーしました", Toast.LENGTH_SHORT).show()
+        }, color = p.cyan)
+    }
+
     SectionHeader("ユーザー補助を嫌がるアプリ")
     RetroLabel(
         "PayPay など、キー入力を受け取れるユーザー補助が ON だと使えないアプリがあります。" +
@@ -90,38 +133,6 @@ fun A11yPauseSettings(
 
     SwitchSetting(
         "ホーム画面に戻ったら自動で ON に戻す", s.a11yAutoResume,
-        "下の「安全な設定の書き込み」の許可が必要です。許可が無い時は、ホーム画面の上に「ON に戻す」ボタンが出ます",
+        "上の「安全な設定の書き込み」の許可が必要です。許可が無い時は、ホーム画面の上に「ON に戻す」ボタンが出ます",
     ) { v -> update { it.copy(a11yAutoResume = v) } }
-    RetroLabel(
-        if (canWrite) "安全な設定の書き込み：許可済み ✓（自動で ON に戻せます）"
-        else "安全な設定の書き込み：未許可。パソコンにスマホをつないで、次のコマンドを 1 回だけ実行すると、自動で ON に戻せるようになります",
-        size = 12.sp, color = if (canWrite) p.mint else p.yellow, maxLines = 4,
-    )
-    if (!canWrite) {
-        // Shizuku があれば、パソコンを使わずにボタン 1 つで許可できる
-        var busy by remember { mutableStateOf(false) }
-        RetroButton(
-            if (busy) "Shizuku で許可しています…" else "Shizuku で許可する",
-            {
-                if (!busy) {
-                    busy = true
-                    ShizukuGrant.grant(context) { ok, msg ->
-                        busy = false
-                        canWrite = A11yGuard.canWriteSecure(context)
-                        Toast.makeText(context, msg, Toast.LENGTH_LONG).show()
-                        // Shizuku が止まっていたら、起動しやすいように Shizuku を開く
-                        if (!ok && ShizukuGrant.installed(context) && msg.contains("動いていません")) ShizukuGrant.openShizuku(context)
-                    }
-                }
-            },
-            Modifier.fillMaxWidth(), color = p.mint, filled = true, enabled = !busy,
-        )
-        RetroLabel("Shizuku が無い時は、パソコンから次のコマンドを 1 回だけ実行してください", size = 11.sp, color = p.text.copy(alpha = 0.6f), maxLines = 2)
-        val cmd = A11yGuard.grantCommand(context)
-        RetroLabel(cmd, size = 11.sp, color = p.cyan, maxLines = 3)
-        RetroButton("コマンドをコピー", {
-            context.getSystemService(ClipboardManager::class.java)?.setPrimaryClip(ClipData.newPlainText("adb", cmd))
-            Toast.makeText(context, "コピーしました", Toast.LENGTH_SHORT).show()
-        }, color = p.cyan)
-    }
 }

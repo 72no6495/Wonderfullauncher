@@ -23,8 +23,8 @@ class LauncherAccessibilityService : AccessibilityService() {
 
     override fun onServiceConnected() {
         instance = this
-        A11yGuard.onServiceBack(this)
-        scope = watchPauseApps(this)
+        runCatching { A11yGuard.onServiceBack(this) }
+        scope = runCatching { watchPauseApps(this) }.getOrNull()
     }
 
     override fun onUnbind(intent: android.content.Intent?): Boolean {
@@ -39,7 +39,9 @@ class LauncherAccessibilityService : AccessibilityService() {
         super.onDestroy()
     }
 
-    override fun onAccessibilityEvent(event: AccessibilityEvent?) = onPauseAppEvent(this, event)
+    override fun onAccessibilityEvent(event: AccessibilityEvent?) {
+        runCatching { onPauseAppEvent(this, event) }
+    }
     override fun onInterrupt() = Unit
 
     companion object {

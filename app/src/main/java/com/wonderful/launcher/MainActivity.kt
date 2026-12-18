@@ -344,6 +344,8 @@ class MainActivity : ComponentActivity() {
         CylinderService.sync(this)
         // PayPay などのために OFF にしたユーザー補助を、できれば ON に戻す
         com.wonderful.launcher.system.A11yGuard.onHome(this)
+        // ランチャーが落ちた後などに「動作していません」になったユーザー補助を、許可があれば自動で入れ直す
+        com.wonderful.launcher.system.A11yGuard.scheduleRepair(this)
         // ※ アプリ一覧はインストール/削除の通知（LauncherApps.Callback）で更新されるので、
         //   ホームに戻るたびに全アプリを読み直す必要はない。最近の履歴もパネルを開いた時に読む。
     }
