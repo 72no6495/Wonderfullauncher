@@ -677,6 +677,55 @@ fun HomeScreen(vm: LauncherViewModel, onAddSystemWidget: AddSystemWidget) {
                 }
             }
 
+            // ON なのに「動作していません」になったユーザー補助の案内（許可があれば自動で直すので、直せなかった時だけ出る）
+            val a11yStopped by com.wonderful.launcher.system.A11yGuard.stopped.collectAsStateWithLifecycle()
+            var a11yHide by remember { mutableStateOf(com.wonderful.launcher.system.A11yGuard.dismissed) }
+            if (a11yStopped.isNotEmpty() && !a11yHide && data.a11yPausedFor.isEmpty()) {
+                val names = a11yStopped.joinToString("・") {
+                    if (it == com.wonderful.launcher.system.A11yGuard.CONTROLLER) "コントローラー" else "ジェスチャー"
+                }
+                var fixing by remember { mutableStateOf(false) }
+                Row(
+                    Modifier
+                        .align(Alignment.TopCenter)
+                        .statusBarsPadding()
+                        .padding(top = 8.dp, start = 16.dp, end = 16.dp)
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(Color.Black.copy(alpha = 0.75f))
+                        .border(1.dp, p.yellow, RoundedCornerShape(12.dp))
+                        .padding(horizontal = 12.dp, vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    com.wonderful.launcher.ui.components.RetroLabel(
+                        "ユーザー補助（$names）が止まっています",
+                        size = 12.sp, color = p.yellow, maxLines = 2, modifier = Modifier.weight(1f, fill = false),
+                    )
+                    com.wonderful.launcher.ui.components.RetroButton(if (fixing) "直しています…" else "直す", {
+                        val g = com.wonderful.launcher.system.A11yGuard
+                        if (g.canWriteSecure(context)) {
+                            if (!fixing) {
+                                fixing = true
+                                g.repair(context) { ok ->
+                                    fixing = false
+                                    if (!ok) SpecialPermission.ACCESSIBILITY.request(context)
+                                }
+                            }
+                        } else {
+                            android.widget.Toast.makeText(
+                                context, "一度 OFF にしてから ON に戻してください（設定 → 権限 で許可すると次から自動で直せます）",
+                                android.widget.Toast.LENGTH_LONG,
+                            ).show()
+                            SpecialPermission.ACCESSIBILITY.request(context)
+                        }
+                    }, color = p.mint, filled = true)
+                    com.wonderful.launcher.ui.components.RetroButton("✕", {
+                        com.wonderful.launcher.system.A11yGuard.dismissed = true
+                        a11yHide = true
+                    }, color = p.pink)
+                }
+            }
+
             ScreenEffects(s, p, paused = idle)
             ChargingOverlay(chargeEvent, s, p) { chargeEvent = null }
             CrtOverlay(s)

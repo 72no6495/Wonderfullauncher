@@ -72,6 +72,7 @@ object A11yGuard {
 
     /** ユーザー補助が ON になった時（戻ったものが揃ったら印を消す） */
     fun onServiceBack(context: Context) {
+        runCatching { refresh(context) }
         val store = LauncherStore.get(context)
         val d = store.data.value
         if (d.a11yPausedFor.isNotEmpty() && allBack(d.a11yPausedServices)) forget(context)
@@ -104,6 +105,98 @@ object A11yGuard {
         if (!turnOnBySettings(context, comps)) return false
         forget(context)
         return true
+    }
+
+    // ── 「動作していません」の自動修理 ─────────────────────────────
+
+    private fun comp(context: Context, which: String) =
+        if (which == CONTROLLER) ComponentName(context, ControllerAccessibilityService::class.java)
+        else ComponentName(context, LauncherAccessibilityService::class.java)
+
+    private fun isUp(which: String) =
+        if (which == CONTROLLER) ControllerAccessibilityService.isRunning else LauncherAccessibilityService.isRunning
+
+    /** 設定値で ON になっているこのランチャーのユーザー補助 */
+    private fun enabledInSettings(context: Context): List<String> {
+        val current = runCatching {
+            Settings.Secure.getString(context.contentResolver, Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES)
+        }.getOrNull().orEmpty()
+        val present = current.split(':').mapNotNull { ComponentName.unflattenFromString(it.trim()) }.toSet()
+        return listOf(GESTURE, CONTROLLER).filter { comp(context, it) in present }
+    }
+
+    /**
+     * ON になっているのに動いていない（設定画面で「動作していません」になる）ユーザー補助。
+     * ランチャーが落ちた・システムに止められた後、Android は自分からはつなぎ直してくれないことがある。
+     * PayPay などのためにわざと OFF にしているものは除く
+     */
+    fun broken(context: Context): List<String> {
+        val d = LauncherStore.get(context).data.value
+        val paused = if (d.a11yPausedFor.isNotEmpty()) d.a11yPausedServices else emptyList()
+        return enabledInSettings(context).filter { !isUp(it) && it !in paused }
+    }
+
+    private var lastRepair = 0L
+    private var repairing = false
+    private val checkTask = Runnable { repairNow(appContext ?: return@Runnable) }
+    private var appContext: Context? = null
+
+    /**
+     * 少し待ってから（つながるのを待つ）、動いていないユーザー補助を直す。
+     * 「安全な設定の書き込み」の許可があれば、設定値から一度外して入れ直す（手で OFF→ON するのと同じ）
+     */
+    fun scheduleRepair(context: Context, delayMs: Long = 2500) {
+        appContext = context.applicationContext
+        main.removeCallbacks(checkTask)
+        main.postDelayed(checkTask, delayMs)
+    }
+
+    /** 止まっているユーザー補助（ホーム画面の案内用。直ったら空になる） */
+    val stopped = kotlinx.coroutines.flow.MutableStateFlow<List<String>>(emptyList())
+
+    /** 案内を ✕ で消した時（次にランチャーが起動し直すまで出さない） */
+    @Volatile var dismissed = false
+
+    private fun refresh(context: Context) {
+        stopped.value = runCatching { broken(context) }.getOrDefault(emptyList())
+    }
+
+    private fun repairNow(context: Context) {
+        refresh(context)
+        val bad = stopped.value
+        if (bad.isEmpty() || repairing) return
+        val s = LauncherStore.get(context).data.value.settings
+        if (!s.a11yAutoRepair || !canWriteSecure(context)) return
+        // 何度も繰り返さない（直らない時に設定値を書き換え続けないように）
+        val now = android.os.SystemClock.elapsedRealtime()
+        if (lastRepair != 0L && now - lastRepair < 60_000) return
+        lastRepair = now
+        repair(context, bad)
+    }
+
+    /** 外して、少し待って、入れ直す。結果は [onDone]（全部動いたら true） */
+    fun repair(context: Context, which: List<String> = broken(context), onDone: ((Boolean) -> Unit)? = null) {
+        if (which.isEmpty() || !canWriteSecure(context)) {
+            onDone?.invoke(which.isEmpty())
+            return
+        }
+        val comps = which.map { comp(context, it) }
+        repairing = true
+        val off = runCatching {
+            val cr = context.contentResolver
+            val current = Settings.Secure.getString(cr, Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES).orEmpty()
+            val kept = current.split(':').filter { it.isNotBlank() && ComponentName.unflattenFromString(it.trim()) !in comps }
+            Settings.Secure.putString(cr, Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES, kept.joinToString(":"))
+            true
+        }.getOrDefault(false)
+        main.postDelayed({
+            if (off) turnOnBySettings(context, comps)
+            main.postDelayed({
+                repairing = false
+                refresh(context)
+                onDone?.invoke(which.all { isUp(it) })
+            }, 1500)
+        }, 600)
     }
 
     /** 戻すのをやめる（案内を消す） */

@@ -83,8 +83,8 @@ class ControllerAccessibilityService : AccessibilityService() {
         ControllerHub.modeListeners.add(modeListener)
         ControllerHub.hudListeners.add(hudListener)
         ControllerHub.reset()
-        A11yGuard.onServiceBack(this)
-        scope = watchPauseApps(this)
+        runCatching { A11yGuard.onServiceBack(this) }
+        scope = runCatching { watchPauseApps(this) }.getOrNull()
     }
 
     override fun onKeyEvent(event: KeyEvent): Boolean =
@@ -111,7 +111,9 @@ class ControllerAccessibilityService : AccessibilityService() {
         super.onDestroy()
     }
 
-    override fun onAccessibilityEvent(event: AccessibilityEvent?) = onPauseAppEvent(this, event)
+    override fun onAccessibilityEvent(event: AccessibilityEvent?) {
+        runCatching { onPauseAppEvent(this, event) }
+    }
     override fun onInterrupt() = Unit
 
     companion object {
