@@ -57,17 +57,8 @@ object ShizukuGrant {
 
     private fun run(context: Context, onResult: (Boolean, String) -> Unit) {
         Thread {
-            val msg = runCatching {
-                // Shizuku の newProcess は公開されていないので、名前で呼ぶ（R8 で消されないよう proguard で残してある）
-                val m = Shizuku::class.java.getDeclaredMethod(
-                    "newProcess", Array<String>::class.java, Array<String>::class.java, String::class.java,
-                ).apply { isAccessible = true }
-                val cmd = "pm grant ${context.packageName} android.permission.WRITE_SECURE_SETTINGS"
-                val p = m.invoke(null, arrayOf("sh", "-c", cmd), null, null) as Process
-                val err = p.errorStream.bufferedReader().readText().trim()
-                val code = p.waitFor()
-                if (code == 0) "" else err.ifEmpty { "終了コード $code" }
-            }.getOrElse { it.message ?: it.javaClass.simpleName }
+            val r = ShizukuShell.exec("pm grant ${context.packageName} android.permission.WRITE_SECURE_SETTINGS")
+            val msg = if (r.ok) "" else r.err.ifEmpty { "終了コード ${r.code}" }
             val ok = A11yGuard.canWriteSecure(context)
             main.post { onResult(ok, if (ok) "許可しました" else "許可できませんでした: $msg") }
         }.start()

@@ -187,6 +187,68 @@ object SystemMonitor {
         after - before
     }
 
+    /** しっかり解放の結果 */
+    data class DeepResult(val freedMem: Long, val stopped: Int, val freedStorage: Long, val error: String?)
+
+    private fun availMem(am: ActivityManager) = ActivityManager.MemoryInfo().also { am.getMemoryInfo(it) }.availMem
+    private fun availStorage() = runCatching { StatFs(Environment.getDataDirectory().path).availableBytes }.getOrDefault(0L)
+
+    /**
+     * Shizuku の権限でしっかりメモリ解放する。
+     * 動いているアプリにメモリを手放すよう頼み（一番強い段階）、裏のプロセスを全部終わらせる。
+     * 設定しだいで強制停止・キャッシュ削除もする。[keep] のアプリ、このランチャー、Shizuku、
+     * キーボード、再生中のアプリは止めない。Shizuku の準備（許可）はできている前提
+     */
+    suspend fun deepBoost(
+        context: Context, installed: List<String>, keep: Set<String>, forceStop: Boolean, withCache: Boolean,
+    ): DeepResult = withContext(Dispatchers.IO) {
+        val am = context.getSystemService(ActivityManager::class.java)
+        val before = availMem(am)
+        val storageBefore = availStorage()
+        val ps = com.wonderful.launcher.system.ShizukuShell.exec("ps -A -o NAME 2>/dev/null || ps -A")
+        // ps -A（-o が無い古い toybox）の時は最後の列がプロセス名
+        val names = DeepClean.parseProcesses(ps.out.lineSequence().map { it.trim().substringAfterLast(' ') }.joinToString("\n"))
+        val never = keep + setOfNotNull(
+            context.packageName,
+            "moe.shizuku.privileged.api",
+            runCatching {
+                android.provider.Settings.Secure.getString(context.contentResolver, android.provider.Settings.Secure.DEFAULT_INPUT_METHOD)
+                    ?.substringBefore('/')
+            }.getOrNull(),
+            runCatching {
+                com.wonderful.launcher.system.MediaControl.current(context)
+                    ?.takeIf { com.wonderful.launcher.system.MediaControl.isPlaying(it) }?.packageName
+            }.getOrNull(),
+        )
+        val t = DeepClean.targets(names, installed.toSet(), never)
+        val r = com.wonderful.launcher.system.ShizukuShell.exec(
+            DeepClean.boostScript(t, forceStop, com.wonderful.launcher.system.ShizukuShell.isRoot()), timeoutSec = 90,
+        )
+        // Shizuku が使えなかった分は、普通の方法でも止めておく
+        installed.distinct().filter { it !in never }.forEach { runCatching { am.killBackgroundProcesses(it) } }
+        if (withCache) {
+            com.wonderful.launcher.system.ShizukuShell.exec(DeepClean.cacheScript(), timeoutSec = 120)
+            runCatching { context.cacheDir.listFiles()?.forEach { it.deleteRecursively() } }
+        }
+        System.gc()
+        delay(1500) // 反映を少し待つ
+        DeepResult(
+            availMem(am) - before,
+            t.packages.size,
+            if (withCache) availStorage() - storageBefore else 0L,
+            if (r.code == -1) r.err.ifEmpty { "Shizuku で実行できませんでした" } else null,
+        )
+    }
+
+    /** Shizuku の権限で全アプリのキャッシュを消す。戻り値は (増えた空き容量, エラー) */
+    suspend fun clearCaches(context: Context): Pair<Long, String?> = withContext(Dispatchers.IO) {
+        val before = availStorage()
+        val r = com.wonderful.launcher.system.ShizukuShell.exec(DeepClean.cacheScript(), timeoutSec = 120)
+        runCatching { context.cacheDir.listFiles()?.forEach { it.deleteRecursively() } }
+        delay(500)
+        (availStorage() - before) to (if (r.ok) null else r.err.ifEmpty { r.out }.ifEmpty { "終了コード ${r.code}" })
+    }
+
     fun formatBytes(b: Long): String = when {
         b >= 1L shl 30 -> "%.1fGB".format(b / (1L shl 30).toFloat())
         b >= 1L shl 20 -> "%.0fMB".format(b / (1L shl 20).toFloat())
