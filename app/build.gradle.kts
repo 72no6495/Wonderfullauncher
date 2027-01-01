@@ -13,8 +13,8 @@ android {
         applicationId = "com.wonderful.launcher"
         minSdk = 26
         targetSdk = 35
-        versionCode = 24
-        versionName = "1.13.2"
+        versionCode = 25
+        versionName = "1.14.0"
     }
 
     // リリース用の署名鍵。CI では GitHub の Secrets から渡す。
