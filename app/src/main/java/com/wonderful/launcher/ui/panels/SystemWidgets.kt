@@ -317,9 +317,22 @@ fun BoostWidget(vm: LauncherViewModel) {
                         scope.launch {
                             sweep.snapTo(0f)
                             launch { sweep.animateTo(1f, tween(1400)) }
-                            val freed = SystemMonitor.boost(context, vm.apps.value.map { it.packageName })
-                            result = if (freed > 1L shl 20) "${SystemMonitor.formatBytes(freed)} 解放しました"
-                            else "これ以上は解放できません"
+                            val set = vm.data.value.settings
+                            val pkgs = vm.apps.value.map { it.packageName }
+                            result = if (set.deepBoost && com.wonderful.launcher.system.ShizukuShell.ready()) {
+                                // Shizuku の権限でしっかり解放
+                                val r = SystemMonitor.deepBoost(context, pkgs, set.boostKeepApps.toSet(), set.boostForceStop, set.boostWithCache)
+                                buildString {
+                                    append(if (r.freedMem > 1L shl 20) "${SystemMonitor.formatBytes(r.freedMem)} 解放" else "メモリは空いています")
+                                    if (r.stopped > 0) append("（${r.stopped} アプリ）")
+                                    if (r.freedStorage > 1L shl 20) append(" / キャッシュ ${SystemMonitor.formatBytes(r.freedStorage)}")
+                                    r.error?.let { append("\n⚠ ").append(it) }
+                                }
+                            } else {
+                                val freed = SystemMonitor.boost(context, pkgs)
+                                if (freed > 1L shl 20) "${SystemMonitor.formatBytes(freed)} 解放しました"
+                                else "これ以上は解放できません"
+                            }
                             running = false
                         }
                     },
@@ -337,8 +350,33 @@ fun BoostWidget(vm: LauncherViewModel) {
             Spacer(Modifier.height(6.dp))
             RetroLabel(
                 result ?: "空き ${SystemMonitor.formatBytes(st.memAvail)}",
-                size = 11.sp, color = if (result != null) p.mint else p.text.copy(alpha = 0.7f), maxLines = 2,
+                size = 11.sp, color = if (result != null) p.mint else p.text.copy(alpha = 0.7f), maxLines = 3,
             )
+            // Shizuku が使える時だけ：全アプリのキャッシュ削除
+            val shizuku = remember(running) { com.wonderful.launcher.system.ShizukuShell.ready() }
+            if (shizuku) {
+                RetroLabel(
+                    "🧹 キャッシュ削除", size = 10.sp, color = p.cyan,
+                    modifier = Modifier
+                        .padding(top = 2.dp)
+                        .clip(RoundedCornerShape(6.dp))
+                        .clickable(enabled = !running) {
+                            view.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
+                            running = true
+                            result = null
+                            scope.launch {
+                                val (freed, err) = SystemMonitor.clearCaches(context)
+                                result = when {
+                                    err != null && freed <= 0 -> "⚠ $err"
+                                    freed > 1L shl 20 -> "キャッシュ ${SystemMonitor.formatBytes(freed)} 削除"
+                                    else -> "キャッシュはほとんどありません"
+                                }
+                                running = false
+                            }
+                        }
+                        .padding(horizontal = 6.dp, vertical = 2.dp),
+                )
+            }
         }
     }
 }

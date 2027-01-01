@@ -220,6 +220,7 @@ fun SettingsPanel(
                         Tab.PERMISSIONS -> {
                             PermissionsTab(s, update)
                             A11yPauseSettings(s, update, apps, icons, onPickApp = { cb -> padPick = cb })
+                            BoostSettings(s, update, apps, icons, onPickApp = { cb -> padPick = cb })
                         }
                         Tab.SYSTEM -> SystemTab(s, update, vm)
                         Tab.BACKUP -> BackupTab(vm)

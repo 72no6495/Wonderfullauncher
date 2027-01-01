@@ -1233,6 +1233,16 @@ data class LauncherSettings(
     /** LAUNCH_APP 用: GestureSlot 名 → アプリのキー */
     val gestureApps: Map<String, String> = emptyMap(),
 
+    // ── Shizuku でしっかりメモリ解放・キャッシュ削除 ──
+    /** Shizuku が使える時は、メモリ解放を Shizuku の権限でしっかり行う */
+    val deepBoost: Boolean = true,
+    /** メモリ解放の時、裏で動いているアプリを強制停止もする（通知やアラームが止まることがある。初期値 OFF） */
+    val boostForceStop: Boolean = false,
+    /** メモリ解放で止めないアプリ（パッケージ名） */
+    val boostKeepApps: List<String> = emptyList(),
+    /** メモリ解放と一緒に全アプリのキャッシュも消す */
+    val boostWithCache: Boolean = false,
+
     // ── 通知バッジ（通知へのアクセス許可が必要） ──
     val showBadges: Boolean = true,
     val badgeShowCount: Boolean = true,
